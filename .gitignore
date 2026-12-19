@@ -1,0 +1,31 @@
+# Entorno virtual Python y caché
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Configuración local y base de datos del taller (se regenera automáticamente)
+.env
+taller_estilos.db
+*.db-journal
+*.db-wal
+
+# Archivos temporales y trabajos generados de clientes
+pedidos/*
+!pedidos/.gitkeep
+!pedidos/canva/
+pedidos/canva/*
+!pedidos/canva/.gitkeep
+!pedidos/ia_generadas/
+pedidos/ia_generadas/*
+!pedidos/ia_generadas/.gitkeep
+referencias/*
+!referencias/.gitkeep
+
+# Sistema operativo / editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

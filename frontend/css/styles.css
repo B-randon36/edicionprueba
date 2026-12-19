@@ -1,0 +1,221 @@
+/* Estilos personalizados para Asistente de Taller - Letreros Pro */
+@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Montserrat:wght@600;700;800;900&family=Oswald:wght@600;700&display=swap');
+
+:root {
+  --bg-app: #f1f5f9;
+  --accent-primary: #1d4ed8;
+}
+
+body {
+  background-color: var(--bg-app);
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  color: #0f172a;
+}
+
+/* Fondo tablero ajedrez para visualizar recortes PNG transparentes */
+.checkerboard {
+  background-color: #e2e8f0;
+  background-image:
+    linear-gradient(45deg, #cbd5e1 25%, transparent 25%),
+    linear-gradient(-45deg, #cbd5e1 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #cbd5e1 75%),
+    linear-gradient(-45deg, transparent 75%, #cbd5e1 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+}
+
+/* Contenedor de vista previa SVG responsiva */
+.svg-preview-box {
+  background-color: #cbd5e1;
+  background-image: radial-gradient(#94a3b8 1px, transparent 1px);
+  background-size: 14px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  min-height: 210px;
+  overflow: hidden;
+}
+
+.svg-preview-box svg {
+  width: 100% !important;
+  height: auto !important;
+  max-height: 220px;
+  filter: drop-shadow(0 6px 14px rgba(15, 23, 42, 0.22));
+  border-radius: 2px;
+}
+
+/* Comparador Antes / Después (Pestaña 2) */
+.compare-wrapper {
+  position: relative;
+  width: 100%;
+  height: 400px;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  user-select: none;
+}
+
+.compare-layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.compare-layer img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.compare-before-clip {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 50% 0 0);
+}
+
+.compare-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 3px;
+  background: #2563eb;
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  z-index: 20;
+}
+
+.compare-handle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 40px;
+  height: 40px;
+  border-radius: 9999px;
+  background: #2563eb;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 3px solid #ffffff;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+/* Lienzo interactivo para recortar solo la zona deseada de una foto de celular */
+.crop-stage-container {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  user-select: none;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.crop-stage-container img {
+  display: block;
+  max-width: 100%;
+  max-height: 480px;
+  border-radius: 0.5rem;
+  pointer-events: none;
+}
+
+.crop-selection-box {
+  position: absolute;
+  border: 3px solid #facc15;
+  box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.62);
+  pointer-events: none;
+}
+
+.crop-selection-box::after {
+  content: "ZONA A RECORTAR";
+  position: absolute;
+  top: -24px;
+  left: 0;
+  background: #facc15;
+  color: #0f172a;
+  font-size: 11px;
+  font-weight: 900;
+  padding: 2px 8px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+/* Tarjetas grandes de acción guiada (Paso 2) */
+.accion-card-active {
+  border-color: #1d4ed8 !important;
+  background-color: #eff6ff !important;
+  box-shadow: 0 0 0 4px rgba(29, 78, 216, 0.22);
+  transform: translateY(-1px);
+}
+
+/* Barra de carga animada tipo taller */
+@keyframes shimmerBar {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.progress-bar-animated {
+  background: linear-gradient(90deg, #1d4ed8 0%, #38bdf8 50%, #1d4ed8 100%);
+  background-size: 200% 100%;
+  animation: shimmerBar 2s linear infinite;
+  transition: width 0.45s ease;
+}
+
+@keyframes popSuccess {
+  0% { transform: scale(0.96); opacity: 0.4; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.panel-terminado-anim {
+  animation: popSuccess 0.3s ease-out forwards;
+}
+
+/* Alinear íconos SVG dentro de botones generados dinámicamente */
+#canva-historial-lista a,
+#canva-historial-lista button,
+#exito-ia-botones a,
+#exito-ia-botones button,
+#grid-variaciones-svg button,
+#btn-procesar-foto,
+#btn-ejecutar-ia-estudio,
+#btn-generar-prompt-maestro,
+#btn-reestructurar-ia {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+}
+
+/* Botones grandes amigables para taller */
+.tab-btn-active {
+  background-color: #1e40af !important;
+  color: #ffffff !important;
+  border-color: #1e3a8a !important;
+  box-shadow: 0 4px 12px rgba(30, 64, 175, 0.28);
+}
+
+.apartado-card-active {
+  border-color: #2563eb !important;
+  background-color: #eff6ff !important;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.22);
+}
+
+input[type="color"] {
+  -webkit-appearance: none;
+  border: 2px solid #cbd5e1;
+  border-radius: 0.5rem;
+  padding: 0;
+  overflow: hidden;
+  cursor: pointer;
+}
+input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+input[type="color"]::-webkit-color-swatch {
+  border: none;
+}

@@ -1,0 +1,1262 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Asistente de Taller - Letreros Pro (CorelDRAW)</title>
+  <!-- Tailwind CSS empaquetado localmente para funcionamiento 100% offline -->
+  <script src="/static/js/vendor/tailwindcss.js"></script>
+  <link rel="stylesheet" href="/static/css/styles.css" />
+</head>
+<body class="min-h-screen pb-14">
+
+  <!-- Notificación flotante (Toast) -->
+  <div id="taller-toast" class="hidden"></div>
+
+  <!-- Cabecera Principal -->
+  <header class="bg-slate-900 text-white shadow-lg border-b-4 border-blue-600">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center font-black text-xl shadow">
+          LP
+        </div>
+        <div>
+          <h1 class="text-xl sm:text-2xl font-black tracking-tight leading-none">
+            Asistente de Taller — <span class="text-amber-400">Letreros Pro</span>
+          </h1>
+          <p class="text-xs text-slate-300 mt-1">
+            Acelerador visual para <strong>CorelDRAW</strong> · Medidas reales en <strong>cm</strong> · Juliaca / Puno, Perú
+          </p>
+        </div>
+      </div>
+
+      <div id="badge-ollama-status" class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-800 text-slate-200 text-xs font-bold border border-slate-700 self-start md:self-auto">
+        <span>Comprobando módulos locales...</span>
+      </div>
+    </div>
+
+    <!-- Barra de 4 Pestañas Grandes -->
+    <div class="bg-slate-800/90 border-t border-slate-700">
+      <nav class="max-w-[1440px] mx-auto px-4 sm:px-6 py-2.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <button type="button" data-tab-target="tab-diseno" class="tab-btn-active py-3 px-4 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-100 font-extrabold text-sm border border-slate-600 text-left flex items-center gap-3 transition">
+          <span class="w-8 h-8 rounded-lg bg-blue-500/25 text-sky-300 flex items-center justify-center shrink-0" data-ui-icon="ruler" data-ui-cls="w-5 h-5"></span>
+          <span>1. Diseñador para CorelDRAW</span>
+        </button>
+        <button type="button" data-tab-target="tab-fotos" class="py-3 px-4 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-100 font-extrabold text-sm border border-slate-600 text-left flex items-center gap-3 transition">
+          <span class="w-8 h-8 rounded-lg bg-amber-500/25 text-amber-300 flex items-center justify-center shrink-0" data-ui-icon="scissors" data-ui-cls="w-5 h-5"></span>
+          <span>2. Preparador de Fotos (Imprenta)</span>
+        </button>
+        <button type="button" data-tab-target="tab-cotizador" class="py-3 px-4 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-100 font-extrabold text-sm border border-slate-600 text-left flex items-center gap-3 transition">
+          <span class="w-8 h-8 rounded-lg bg-emerald-500/25 text-emerald-300 flex items-center justify-center shrink-0" data-ui-icon="calculator" data-ui-cls="w-5 h-5"></span>
+          <span>3. Cotizador Rápido (Soles S/)</span>
+        </button>
+        <button type="button" data-tab-target="tab-memoria" class="py-3 px-4 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-100 font-extrabold text-sm border border-slate-600 text-left flex items-center gap-3 transition">
+          <span class="w-8 h-8 rounded-lg bg-purple-500/25 text-purple-300 flex items-center justify-center shrink-0" data-ui-icon="bookmark" data-ui-cls="w-5 h-5"></span>
+          <span>4. Catálogo y Estilos del Taller</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- =========================================================================
+       PESTAÑA 1: GENERADOR DE DISEÑOS MINIMALISTAS (EXPORTACIÓN A CORELDRAW)
+       ========================================================================= -->
+  <main id="tab-diseno" class="max-w-[1440px] mx-auto px-4 sm:px-6 pt-5 space-y-5">
+
+    <!-- Fila Superior: Estilos Guardados del Taller (SQLite) -->
+    <section class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+        <div class="flex items-center gap-2.5">
+          <span class="w-7 h-7 rounded-lg bg-amber-100 text-amber-600 flex items-center justify-center" data-ui-icon="star" data-ui-cls="w-4 h-4"></span>
+          <h2 class="font-extrabold text-slate-900 text-sm sm:text-base">Estilos guardados del taller (1 clic para aplicar)</h2>
+        </div>
+        <label class="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
+          <input type="checkbox" id="chk-ver-todos-estilos" class="w-4 h-4 accent-blue-700 rounded" />
+          <span>Mostrar estilos de todos los apartados</span>
+        </label>
+      </div>
+      <div id="barra-estilos-guardados" class="flex items-center gap-2.5 overflow-x-auto pb-1"></div>
+    </section>
+
+    <!-- Selector Visual de los 5 Apartados Especializados -->
+    <section class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+      <button type="button" data-apartado="fachadas" class="apartado-card apartado-card-active p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-blue-400 text-left transition shadow-sm">
+        <div class="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center mb-2" data-ui-icon="store" data-ui-cls="w-6 h-6"></div>
+        <div class="font-black text-slate-900 text-sm">1. Fachadas y Gigantografías</div>
+        <div class="text-xs text-slate-500 mt-0.5">Banners, lonas y bastidores</div>
+      </button>
+      <button type="button" data-apartado="bandera" class="apartado-card p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-blue-400 text-left transition shadow-sm">
+        <div class="w-10 h-10 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center mb-2" data-ui-icon="flag" data-ui-cls="w-6 h-6"></div>
+        <div class="font-black text-slate-900 text-sm">2. Esquinados / Bandera</div>
+        <div class="text-xs text-slate-500 mt-0.5">Soporte lateral y Doble Cara</div>
+      </button>
+      <button type="button" data-apartado="placas" class="apartado-card p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-blue-400 text-left transition shadow-sm">
+        <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center mb-2" data-ui-icon="award" data-ui-cls="w-6 h-6"></div>
+        <div class="font-black text-slate-900 text-sm">3. Placas y Acrílicos</div>
+        <div class="text-xs text-slate-500 mt-0.5">Oficinas, médicos, pernos 2.5cm</div>
+      </button>
+      <button type="button" data-apartado="senaletica" class="apartado-card p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-blue-400 text-left transition shadow-sm">
+        <div class="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center mb-2" data-ui-icon="shieldAlert" data-ui-cls="w-6 h-6"></div>
+        <div class="font-black text-slate-900 text-sm">4. Señalética Normativa</div>
+        <div class="text-xs text-slate-500 mt-0.5">Colores INDECI Perú + Íconos</div>
+      </button>
+      <button type="button" data-apartado="logotipos" class="apartado-card p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-blue-400 text-left transition shadow-sm col-span-2 sm:col-span-1">
+        <div class="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center mb-2" data-ui-icon="hexagon" data-ui-cls="w-6 h-6"></div>
+        <div class="font-black text-slate-900 text-sm">5. Logotipos Minimalistas</div>
+        <div class="text-xs text-slate-500 mt-0.5">Monogramas y emblemas 100% vector</div>
+      </button>
+    </section>
+
+    <!-- Cuerpo Principal Pestaña 1: Izquierda Controles / Derecha 4 Variaciones + Prompt Maestro -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+      <!-- COLUMNA IZQUIERDA: CONTROLES DEL LEtrero -->
+      <div class="lg:col-span-5 space-y-4">
+
+        <!-- Tarjeta 1: Medidas Físicas en cm y Opciones del Apartado -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3.5">
+          <div class="flex items-center justify-between">
+            <h3 class="font-black text-slate-900 text-base flex items-center gap-2">
+              <span class="w-7 h-7 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center" data-ui-icon="ruler" data-ui-cls="w-4 h-4"></span>
+              <span>Medidas Reales para CorelDRAW</span>
+            </h3>
+            <span class="text-xs font-bold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full">Unidades: cm</span>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1.5">Tamaños rápidos del taller:</label>
+            <div id="box-presets-medidas" class="flex flex-wrap gap-2"></div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2.5">
+            <div>
+              <label for="inp-ancho-cm" class="block text-xs font-bold text-slate-700 mb-1">Ancho (cm)</label>
+              <input id="inp-ancho-cm" type="number" min="5" step="1" value="300"
+                class="w-full px-3 py-2 border-2 border-slate-300 rounded-xl font-extrabold text-base focus:outline-none focus:border-blue-600" />
+            </div>
+            <div>
+              <label for="inp-alto-cm" class="block text-xs font-bold text-slate-700 mb-1">Alto (cm)</label>
+              <input id="inp-alto-cm" type="number" min="5" step="1" value="100"
+                class="w-full px-3 py-2 border-2 border-slate-300 rounded-xl font-extrabold text-base focus:outline-none focus:border-blue-600" />
+            </div>
+            <div>
+              <label for="inp-margen-cm" class="block text-xs font-bold text-slate-700 mb-1">Margen (cm)</label>
+              <input id="inp-margen-cm" type="number" min="0.5" step="0.5" value="5"
+                class="w-full px-3 py-2 border-2 border-slate-300 rounded-xl font-extrabold text-base focus:outline-none focus:border-blue-600" />
+            </div>
+          </div>
+
+          <!-- Opciones exclusivas 1: Fachadas -->
+          <div id="controles-especificos-fachadas" class="pt-2 border-t border-slate-100">
+            <label for="sel-escala" class="block text-xs font-bold text-slate-700 mb-1">Escala del archivo SVG (para gigantografías):</label>
+            <select id="sel-escala" class="w-full px-3 py-2 border-2 border-slate-300 rounded-xl font-bold text-sm bg-white">
+              <option value="1:1">Escala 1:1 — Medida Real Exacta (ej. 300 × 100 cm)</option>
+              <option value="1:10">Escala 1:10 — Para gigantografías mayores a 3 metros</option>
+            </select>
+          </div>
+
+          <!-- Opciones exclusivas 2: Bandera -->
+          <div id="controles-especificos-bandera" class="hidden pt-2 border-t border-slate-100 space-y-2.5">
+            <div>
+              <label for="sel-lado-soporte" class="block text-xs font-bold text-slate-700 mb-1">Lado del soporte metálico (pared):</label>
+              <select id="sel-lado-soporte" class="w-full px-3 py-2 border-2 border-slate-300 rounded-xl font-bold text-sm bg-white">
+                <option value="izquierda">Soporte a la Izquierda</option>
+                <option value="derecha">Soporte a la Derecha</option>
+              </select>
+            </div>
+            <label class="flex items-center gap-2.5 p-2.5 rounded-xl bg-amber-50 border border-amber-200 cursor-pointer">
+              <input id="chk-doble-cara" type="checkbox" class="w-5 h-5 accent-blue-700 rounded" />
+              <span class="text-xs font-extrabold text-slate-800">
+                Exportar Doble Cara (Cara A + Cara B lado a lado con soporte en espejo)
+              </span>
+            </label>
+          </div>
+
+          <!-- Opciones exclusivas 3: Placas -->
+          <div id="controles-especificos-placas" class="hidden pt-2 border-t border-slate-100 space-y-2.5">
+            <div>
+              <label for="sel-marco-placa" class="block text-xs font-bold text-slate-700 mb-1">Estilo de Marco de Placa:</label>
+              <select id="sel-marco-placa" class="w-full px-3 py-2 border-2 border-slate-300 rounded-xl font-bold text-sm bg-white">
+                <option value="doble">Marco Doble Clásico Elegante</option>
+                <option value="simple">Marco Simple Minimalista</option>
+                <option value="ninguno">Sin Marco (Limpio)</option>
+              </select>
+            </div>
+            <label class="flex items-center gap-2.5 p-2.5 rounded-xl bg-rose-50 border border-rose-200 cursor-pointer">
+              <input id="chk-perforaciones" type="checkbox" checked class="w-5 h-5 accent-rose-600 rounded" />
+              <span class="text-xs font-extrabold text-slate-800">
+                Guías de perforación para pernos/distanciadores (4 esquinas a 2.5 cm en capa separada)
+              </span>
+            </label>
+          </div>
+
+          <!-- Opciones exclusivas 4: Señalética -->
+          <div id="controles-especificos-senaletica" class="hidden pt-2 border-t border-slate-100 space-y-3">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1.5">Colores Normativos Perú (NTP 399.010-1):</label>
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                <button type="button" data-bg="#008F39" data-fg="#FFFFFF" data-ac="#FFFFFF" class="btn-color-normativo py-2 px-2.5 rounded-lg bg-[#008F39] text-white font-extrabold text-xs shadow-sm flex items-center justify-center gap-1.5">
+                  <span class="w-3 h-3 rounded-full bg-white border border-white/60 inline-block"></span>
+                  <span>Verde Seguridad</span>
+                </button>
+                <button type="button" data-bg="#D32F2F" data-fg="#FFFFFF" data-ac="#FFFFFF" class="btn-color-normativo py-2 px-2.5 rounded-lg bg-[#D32F2F] text-white font-extrabold text-xs shadow-sm flex items-center justify-center gap-1.5">
+                  <span class="w-3 h-3 rounded-full bg-white border border-white/60 inline-block"></span>
+                  <span>Rojo Incendio</span>
+                </button>
+                <button type="button" data-bg="#FBC02D" data-fg="#111111" data-ac="#111111" class="btn-color-normativo py-2 px-2.5 rounded-lg bg-[#FBC02D] text-slate-950 font-extrabold text-xs shadow-sm flex items-center justify-center gap-1.5">
+                  <span class="w-3 h-3 rounded-full bg-slate-900 inline-block"></span>
+                  <span>Amarillo Riesgo</span>
+                </button>
+                <button type="button" data-bg="#1565C0" data-fg="#FFFFFF" data-ac="#FFFFFF" class="btn-color-normativo py-2 px-2.5 rounded-lg bg-[#1565C0] text-white font-extrabold text-xs shadow-sm flex items-center justify-center gap-1.5">
+                  <span class="w-3 h-3 rounded-full bg-white border border-white/60 inline-block"></span>
+                  <span>Azul Obligación</span>
+                </button>
+                <button type="button" data-bg="#FFFFFF" data-fg="#111111" data-ac="#111111" class="btn-color-normativo py-2 px-2.5 rounded-lg bg-white text-slate-900 border-2 border-slate-400 font-extrabold text-xs col-span-2 sm:col-span-2 flex items-center justify-center gap-1.5">
+                  <span class="w-3 h-3 rounded-full bg-slate-900 inline-block"></span>
+                  <span>Blanco / Negro Comercial</span>
+                </button>
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1.5">Ícono Vectorial (editable en CorelDRAW):</label>
+              <div id="galeria-iconos-senaletica" class="grid grid-cols-3 sm:grid-cols-4 gap-1.5"></div>
+            </div>
+          </div>
+
+          <!-- Opciones exclusivas 5: Logotipos Minimalistas -->
+          <div id="controles-especificos-logotipos" class="hidden pt-2 border-t border-slate-100 grid grid-cols-2 gap-2.5">
+            <div>
+              <label for="inp-iniciales" class="block text-xs font-bold text-slate-700 mb-1">Iniciales / Monograma</label>
+              <input id="inp-iniciales" type="text" maxlength="4" value="CA"
+                class="w-full px-3 py-2 border-2 border-slate-300 rounded-xl font-black text-base uppercase" />
+            </div>
+            <div>
+              <label for="sel-contenedor-logo" class="block text-xs font-bold text-slate-700 mb-1">Contenedor Vectorial</label>
+              <select id="sel-contenedor-logo" class="w-full px-3 py-2 border-2 border-slate-300 rounded-xl font-bold text-sm bg-white">
+                <option value="circulo">Círculo Minimalista</option>
+                <option value="cuadrado">Cuadrado Redondeado</option>
+                <option value="escudo">Escudo Clásico</option>
+                <option value="hexagono">Hexágono Industrial</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tarjeta 2: Textos del Diseño y Logo Opcional -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="font-black text-slate-900 text-base flex items-center gap-2">
+              <span class="w-7 h-7 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center" data-ui-icon="type" data-ui-cls="w-4 h-4"></span>
+              <span>Textos Editables del Letrero</span>
+            </h3>
+            <button id="btn-mayusculas" type="button" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-extrabold text-slate-700 border border-slate-300">
+              PASAR A MAYÚSCULAS
+            </button>
+          </div>
+
+          <div>
+            <label for="inp-titulo" class="block text-xs font-bold text-slate-700 mb-1">Título Principal (Alto Impacto)</label>
+            <input id="inp-titulo" type="text" value="FERRETERÍA EL SOL" placeholder="Ej. FERRETERÍA EL SOL"
+              class="w-full px-3.5 py-2.5 border-2 border-slate-300 rounded-xl font-extrabold text-base focus:outline-none focus:border-blue-600" />
+          </div>
+
+          <div>
+            <label for="inp-subtitulo" class="block text-xs font-bold text-slate-700 mb-1">Subtítulo o Rubro</label>
+            <input id="inp-subtitulo" type="text" value="MATERIALES DE CONSTRUCCIÓN Y HERRAMIENTAS" placeholder="Ej. VENTA POR MAYOR Y MENOR"
+              class="w-full px-3.5 py-2 border-2 border-slate-300 rounded-xl font-semibold text-sm focus:outline-none focus:border-blue-600" />
+          </div>
+
+          <div>
+            <label for="inp-contacto" class="block text-xs font-bold text-slate-700 mb-1">Línea de Contacto (WhatsApp / Dirección)</label>
+            <input id="inp-contacto" type="text" value="Jr. San Román 450 - Juliaca | Cel. 951 234 567" placeholder="Ej. 951 000 000 - Jr. Lima 123"
+              class="w-full px-3.5 py-2 border-2 border-slate-300 rounded-xl font-semibold text-sm focus:outline-none focus:border-blue-600" />
+            <label class="mt-2 flex items-center gap-2 text-xs font-extrabold text-emerald-800 cursor-pointer">
+              <input id="chk-barra-whatsapp" type="checkbox" class="w-4 h-4 accent-emerald-600 rounded" />
+              <span>Mostrar contacto como Barra Comercial de WhatsApp</span>
+            </label>
+          </div>
+
+          <!-- Forma del Texto (Recto o Curvo) + Silueta Exterior + Cápsulas Adaptables -->
+          <div class="pt-2.5 border-t border-slate-200 space-y-3">
+            <div>
+              <label class="block text-xs font-extrabold text-slate-800 mb-1.5">Forma / Trayectoria del Título (Recto o Curvo):</label>
+              <div class="grid grid-cols-5 gap-1.5">
+                <button type="button" data-forma-texto="recto" class="btn-forma-texto py-2 px-1 rounded-xl border-2 border-blue-700 bg-blue-50 text-blue-950 font-extrabold text-[11px] text-center transition">
+                  <div class="text-sm font-black leading-none mb-0.5">───</div>
+                  <div>Recto</div>
+                </button>
+                <button type="button" data-forma-texto="arco_arriba" class="btn-forma-texto py-2 px-1 rounded-xl border-2 border-slate-200 bg-white hover:border-blue-400 text-slate-700 font-extrabold text-[11px] text-center transition">
+                  <div class="text-sm font-black leading-none mb-0.5">⌒</div>
+                  <div>Arco Sup.</div>
+                </button>
+                <button type="button" data-forma-texto="arco_abajo" class="btn-forma-texto py-2 px-1 rounded-xl border-2 border-slate-200 bg-white hover:border-blue-400 text-slate-700 font-extrabold text-[11px] text-center transition">
+                  <div class="text-sm font-black leading-none mb-0.5">⌣</div>
+                  <div>Sonrisa</div>
+                </button>
+                <button type="button" data-forma-texto="onda" class="btn-forma-texto py-2 px-1 rounded-xl border-2 border-slate-200 bg-white hover:border-blue-400 text-slate-700 font-extrabold text-[11px] text-center transition">
+                  <div class="text-sm font-black leading-none mb-0.5">∼</div>
+                  <div>Onda</div>
+                </button>
+                <button type="button" data-forma-texto="inclinado" class="btn-forma-texto py-2 px-1 rounded-xl border-2 border-slate-200 bg-white hover:border-blue-400 text-slate-700 font-extrabold text-[11px] text-center transition">
+                  <div class="text-sm font-black leading-none mb-0.5">↗</div>
+                  <div>Inclinado</div>
+                </button>
+              </div>
+              <div id="box-curvatura-texto" class="hidden mt-2 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-blue-50/70 border border-blue-200">
+                <span class="text-xs font-bold text-blue-950">Intensidad de curva / inclinación:</span>
+                <input id="rng-curvatura-texto" type="range" min="15" max="60" value="34" class="w-32 accent-blue-700 cursor-pointer" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+              <div class="sm:col-span-6">
+                <label for="sel-borde-texto" class="block text-xs font-bold text-slate-700 mb-1">Silueta / Filete Exterior</label>
+                <select id="sel-borde-texto" class="w-full px-2.5 py-2 border border-slate-300 rounded-xl text-xs font-extrabold bg-white">
+                  <option value="ninguno">Sin borde exterior</option>
+                  <option value="fino">Filete Fino Limpio</option>
+                  <option value="grueso">Silueta Comercial Gruesa</option>
+                  <option value="sombra3d">Silueta + Sombra Sólida 3D</option>
+                </select>
+              </div>
+              <div class="sm:col-span-2">
+                <label for="inp-color-borde-texto" class="block text-[11px] font-bold text-slate-700 mb-1">Color Borde</label>
+                <input id="inp-color-borde-texto" type="color" value="#000000" class="w-full h-9" />
+              </div>
+              <div class="sm:col-span-4">
+                <label for="sel-contenedor-titulo" class="block text-xs font-bold text-slate-700 mb-1">Cápsula Adaptable</label>
+                <select id="sel-contenedor-titulo" class="w-full px-2.5 py-2 border border-slate-300 rounded-xl text-xs font-extrabold bg-white">
+                  <option value="ninguno">Sin cápsula</option>
+                  <option value="pastilla">Pastilla Redondeada</option>
+                  <option value="cinta">Cinta / Listón</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- 2 Sellos / Pastillas Promocionales Opcionales -->
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label for="inp-sello-izq" class="block text-[11px] font-bold text-slate-600 mb-1">Pastilla Izq. (opcional)</label>
+                <input id="inp-sello-izq" type="text" placeholder="Ej. ENTREGA RÁPIDA"
+                  class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold" />
+              </div>
+              <div>
+                <label for="inp-sello-der" class="block text-[11px] font-bold text-slate-600 mb-1">Pastilla Der. (opcional)</label>
+                <input id="inp-sello-der" type="text" placeholder="Ej. DIRECTO DE PLANTA"
+                  class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Subir Fondo Escénico (SIN Letras) + Producto o Logo Recortado -->
+          <div class="pt-2.5 border-t border-slate-200 space-y-2.5">
+            <label class="block text-xs font-extrabold text-slate-800">Capas de Imagen (Fondo limpio + Producto/Logo):</label>
+            <div class="flex flex-wrap items-center gap-2">
+              <label class="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-xs font-extrabold text-indigo-900 cursor-pointer inline-flex items-center gap-1.5">
+                <span data-ui-icon="image" data-ui-cls="w-4 h-4"></span>
+                <span>Fondo sin letras</span>
+                <input id="inp-fondo-img-file" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
+              </label>
+              <label class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-extrabold text-slate-800 cursor-pointer inline-flex items-center gap-1.5">
+                <span data-ui-icon="folder" data-ui-cls="w-4 h-4"></span>
+                <span>Producto / Logo PNG</span>
+                <input id="inp-logo-file" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
+              </label>
+              <select id="sel-logo-pos" class="px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+                <option value="izquierda">Pos: Izquierda</option>
+                <option value="arriba">Pos: Centro/Arriba</option>
+                <option value="derecha">Pos: Derecha</option>
+              </select>
+              <select id="sel-logo-tamano" class="px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+                <option value="0.75">Tam: Pequeño</option>
+                <option value="1" selected>Tam: Mediano</option>
+                <option value="1.45">Tam: Grande</option>
+              </select>
+            </div>
+
+            <div id="box-fondo-img-actual" class="hidden p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 space-y-2">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                  <img id="img-fondo-thumb" src="" alt="Fondo" class="w-10 h-10 object-cover rounded border border-indigo-300" />
+                  <span class="text-xs font-bold text-indigo-950">Fondo escénico activo (Capa Fondo_Imagen)</span>
+                </div>
+                <button id="btn-quitar-fondo-img" type="button" class="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 text-xs font-bold">
+                  Quitar
+                </button>
+              </div>
+              <div class="flex items-center justify-between gap-2 text-xs font-bold text-indigo-900">
+                <span>Velo de contraste para resaltar letras:</span>
+                <input id="rng-velo-fondo" type="range" min="0" max="75" value="25" class="w-28 accent-indigo-700 cursor-pointer" />
+                <span id="lbl-velo-fondo" class="w-9 text-right">25%</span>
+              </div>
+            </div>
+
+            <div id="box-logo-actual" class="hidden flex items-center justify-between p-2 rounded-xl bg-emerald-50 border border-emerald-200">
+              <div class="flex items-center gap-2.5">
+                <img id="img-logo-thumb" src="" alt="Logo" class="w-10 h-10 object-contain checkerboard rounded border border-slate-300" />
+                <span class="text-xs font-bold text-emerald-900">Producto / Logo activo (Capa Logo)</span>
+              </div>
+              <button id="btn-quitar-logo" type="button" class="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 text-xs font-bold">
+                Quitar
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tarjeta 3: Paletas Minimalistas y Tipografías Gruesas -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3.5">
+          <div class="flex items-center justify-between">
+            <h3 class="font-black text-slate-900 text-base flex items-center gap-2">
+              <span class="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center" data-ui-icon="palette" data-ui-cls="w-4 h-4"></span>
+              <span>Colores de Alto Contraste y Letra</span>
+            </h3>
+            <button id="btn-invertir-colores" type="button" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-extrabold text-slate-700 border border-slate-300">
+              ⇄ Invertir Fondo/Letra
+            </button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" data-bg="#111111" data-fg="#FFFFFF" data-ac="#D4AF37" class="btn-paleta-preset p-2 rounded-xl border border-slate-300 hover:border-blue-600 flex items-center gap-2 text-left bg-white">
+              <span class="flex -space-x-1"><i class="w-4 h-4 rounded-full bg-[#111111] border"></i><i class="w-4 h-4 rounded-full bg-white border"></i><i class="w-4 h-4 rounded-full bg-[#D4AF37] border"></i></span>
+              <span class="text-xs font-bold text-slate-800">Negro / Blanco / Oro</span>
+            </button>
+            <button type="button" data-bg="#FFFFFF" data-fg="#0A2540" data-ac="#1D4ED8" class="btn-paleta-preset p-2 rounded-xl border border-slate-300 hover:border-blue-600 flex items-center gap-2 text-left bg-white">
+              <span class="flex -space-x-1"><i class="w-4 h-4 rounded-full bg-white border"></i><i class="w-4 h-4 rounded-full bg-[#0A2540] border"></i><i class="w-4 h-4 rounded-full bg-[#1D4ED8] border"></i></span>
+              <span class="text-xs font-bold text-slate-800">Blanco / Azul Marino</span>
+            </button>
+            <button type="button" data-bg="#C8102E" data-fg="#FFFFFF" data-ac="#FFD100" class="btn-paleta-preset p-2 rounded-xl border border-slate-300 hover:border-blue-600 flex items-center gap-2 text-left bg-white">
+              <span class="flex -space-x-1"><i class="w-4 h-4 rounded-full bg-[#C8102E] border"></i><i class="w-4 h-4 rounded-full bg-white border"></i><i class="w-4 h-4 rounded-full bg-[#FFD100] border"></i></span>
+              <span class="text-xs font-bold text-slate-800">Rojo / Blanco Vivo</span>
+            </button>
+            <button type="button" data-bg="#1E2229" data-fg="#FACC15" data-ac="#FFFFFF" class="btn-paleta-preset p-2 rounded-xl border border-slate-300 hover:border-blue-600 flex items-center gap-2 text-left bg-white">
+              <span class="flex -space-x-1"><i class="w-4 h-4 rounded-full bg-[#1E2229] border"></i><i class="w-4 h-4 rounded-full bg-[#FACC15] border"></i><i class="w-4 h-4 rounded-full bg-white border"></i></span>
+              <span class="text-xs font-bold text-slate-800">Gris / Amarillo Ind.</span>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2.5">
+            <div class="p-2 rounded-xl bg-slate-50 border border-slate-200 text-center">
+              <label for="inp-color-fondo" class="block text-xs font-bold text-slate-700 mb-1">Fondo</label>
+              <input id="inp-color-fondo" type="color" value="#111111" class="w-full h-9" />
+              <div id="txt-hex-fondo" class="text-[11px] font-mono font-bold text-slate-600 mt-1">#111111</div>
+            </div>
+            <div class="p-2 rounded-xl bg-slate-50 border border-slate-200 text-center">
+              <label for="inp-color-texto" class="block text-xs font-bold text-slate-700 mb-1">Letras</label>
+              <input id="inp-color-texto" type="color" value="#FFFFFF" class="w-full h-9" />
+              <div id="txt-hex-texto" class="text-[11px] font-mono font-bold text-slate-600 mt-1">#FFFFFF</div>
+            </div>
+            <div class="p-2 rounded-xl bg-slate-50 border border-slate-200 text-center">
+              <label for="inp-color-acento" class="block text-xs font-bold text-slate-700 mb-1">Acento / Marco</label>
+              <input id="inp-color-acento" type="color" value="#D4AF37" class="w-full h-9" />
+              <div id="txt-hex-acento" class="text-[11px] font-mono font-bold text-slate-600 mt-1">#D4AF37</div>
+            </div>
+          </div>
+
+          <div>
+            <label for="sel-tipografia" class="block text-xs font-bold text-slate-700 mb-1">Tipografía Limpia y Gruesa (Editable en CorelDRAW con Ctrl+Q):</label>
+            <select id="sel-tipografia" class="w-full px-3.5 py-2.5 border-2 border-slate-300 rounded-xl font-extrabold text-base bg-white">
+              <option value="Montserrat">Montserrat (Moderna y muy legible)</option>
+              <option value="Bebas Neue">Bebas Neue (Alta y compacta para fachadas)</option>
+              <option value="Oswald">Oswald (Industrial limpia)</option>
+              <option value="Impact">Impact (Máximo grosor comercial)</option>
+              <option value="Arial Black">Arial Black (Estándar universal Windows)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- COLUMNA DERECHA: 4 VARIACIONES EN VIVO + GENERADOR DE PROMPT MAESTRO -->
+      <div class="lg:col-span-7 space-y-5">
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h2 class="font-black text-slate-900 text-lg flex items-center gap-2">
+                <span class="w-7 h-7 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center" data-ui-icon="eye" data-ui-cls="w-4 h-4"></span>
+                <span>6 Propuestas en Vivo (Minimalistas y Comerciales)</span>
+              </h2>
+              <p class="text-xs text-slate-500">Las líneas punteadas cian son guías de margen (<code class="font-bold">Guia_Margen_Eliminar</code>) listas para borrar en CorelDRAW.</p>
+            </div>
+            <span id="resumen-medida-corel" class="text-xs font-extrabold px-3 py-1.5 rounded-xl bg-blue-50 text-blue-900 border border-blue-200">
+              Salida SVG física: 300cm × 100cm
+            </span>
+          </div>
+
+          <!-- Grid 2x2 de las 4 Variaciones -->
+          <div id="grid-variaciones-svg" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+        </div>
+
+        <!-- Integración Qwen (qwen2.5:7b) — Generador de Guion de Diseño -->
+        <div class="bg-gradient-to-br from-slate-900 to-slate-800 text-white rounded-2xl p-5 shadow-md space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-start gap-3">
+              <span class="w-9 h-9 rounded-xl bg-amber-400/20 text-amber-300 flex items-center justify-center shrink-0 mt-0.5" data-ui-icon="fileText" data-ui-cls="w-5 h-5"></span>
+              <div>
+                <h3 class="font-black text-lg text-amber-400">Asistente de Ficha y Prompts del Taller</h3>
+                <p class="text-xs text-slate-300">
+                  Redacta indicaciones listas para generar fondos limpios, mockups de fachada o variaciones en Nano Banana 3.
+                </p>
+              </div>
+            </div>
+            <input id="inp-cliente-pedido" type="text" placeholder="Nombre cliente (opcional)"
+              class="px-3 py-2 rounded-xl bg-slate-800 border border-slate-600 text-white text-xs font-bold placeholder-slate-400 sm:w-52" />
+          </div>
+
+          <button id="btn-generar-prompt-maestro" type="button"
+            class="w-full py-3.5 px-5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm sm:text-base shadow-lg transition flex items-center justify-center gap-2">
+            <span data-ui-icon="fileText" data-ui-cls="w-5 h-5"></span>
+            <span>Generar Ficha y Prompt Maestro</span>
+          </button>
+
+          <div id="panel-resultado-prompts" class="hidden space-y-3 pt-2">
+            <div id="aviso-origen-prompt" class="text-xs font-bold text-emerald-300"></div>
+
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <label class="text-xs font-extrabold text-amber-300">1. Prompt para Nano Banana 3 (Textura limpia / Mockup en fachada):</label>
+                <button id="btn-copiar-nano" type="button" class="text-xs font-bold px-2.5 py-1 rounded bg-slate-700 hover:bg-slate-600">Copiar</button>
+              </div>
+              <textarea id="txt-prompt-nano" rows="4" class="w-full p-3 rounded-xl bg-slate-950/80 border border-slate-700 text-slate-100 text-xs leading-relaxed"></textarea>
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <label class="text-xs font-extrabold text-sky-300">2. Especificación Técnica para Antigravity:</label>
+                <button id="btn-copiar-anti" type="button" class="text-xs font-bold px-2.5 py-1 rounded bg-slate-700 hover:bg-slate-600">Copiar</button>
+              </div>
+              <textarea id="txt-prompt-antigravity" rows="4" class="w-full p-3 rounded-xl bg-slate-950/80 border border-slate-700 text-slate-100 text-xs leading-relaxed"></textarea>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <button id="btn-copiar-prompts" type="button" class="py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-sm transition flex items-center justify-center gap-2">
+                <span data-ui-icon="copy" data-ui-cls="w-4 h-4"></span>
+                <span>Copiar Prompt Completo</span>
+              </button>
+              <button id="btn-guardar-pedido" type="button" class="py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm transition flex items-center justify-center gap-2">
+                <span data-ui-icon="save" data-ui-cls="w-4 h-4"></span>
+                <span>Guardar en Carpeta de Pedidos</span>
+              </button>
+            </div>
+            <div id="lbl-guardado-pedido" class="hidden text-xs font-bold text-emerald-300 text-center"></div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </main>
+
+  <!-- =========================================================================
+       PESTAÑA 2: PREPARADOR DE FOTOS, IA Y CANVA (FLUJO GUIADO PASO A PASO)
+       ========================================================================= -->
+  <main id="tab-fotos" class="hidden max-w-[1280px] mx-auto px-4 sm:px-6 pt-6 space-y-6">
+
+    <!-- =====================================================
+         PASO 1: SUBIR, PEGAR (CTRL+V) O RECORTAR LA IMAGEN
+         ===================================================== -->
+    <section class="bg-white rounded-3xl border-2 border-slate-200 p-5 sm:p-6 shadow-sm space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-3">
+          <span class="w-9 h-9 rounded-full bg-blue-700 text-white font-black text-lg flex items-center justify-center shadow">1</span>
+          <div>
+            <h2 class="text-xl sm:text-2xl font-black text-slate-900">Sube tu Foto o Logo</h2>
+            <p class="text-xs sm:text-sm text-slate-600">Haz clic en el cuadro grande, arrastra una imagen o pégala desde WhatsApp con <strong>Ctrl + V</strong>.</p>
+          </div>
+        </div>
+        <div id="canva-badge-puente" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700 border border-slate-300">
+          Comprobando conexión Canva...
+        </div>
+      </div>
+
+      <!-- ZONA GIGANTE CUANDO AÚN NO HAY FOTO -->
+      <div id="foto-dropzone" class="min-h-[210px] border-4 border-dashed border-blue-400 hover:border-blue-600 rounded-3xl p-8 bg-gradient-to-b from-blue-50/90 to-slate-50 hover:from-blue-100/70 hover:to-blue-50 text-center cursor-pointer transition flex flex-col items-center justify-center gap-3">
+        <div class="w-16 h-16 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-md" data-ui-icon="upload" data-ui-cls="w-9 h-9"></div>
+        <div class="text-xl sm:text-2xl font-black text-slate-900">
+          HAZ CLIC AQUÍ O ARRASTRA TU FOTO / LOGO
+        </div>
+        <div class="text-sm font-semibold text-slate-600">
+          Fotos de WhatsApp (JPG, PNG, WEBP) o archivos TIFF · También puedes pegar directo con <kbd class="px-2 py-0.5 bg-white border border-slate-300 rounded font-extrabold text-slate-800">Ctrl + V</kbd>
+        </div>
+        <div class="mt-1 inline-flex items-center gap-2.5 px-7 py-3.5 rounded-2xl bg-blue-700 hover:bg-blue-800 text-white font-black text-base shadow-lg">
+          <span data-ui-icon="image" data-ui-cls="w-5 h-5"></span>
+          <span>ELEGIR IMAGEN DE LA COMPUTADORA</span>
+        </div>
+        <input id="foto-input" type="file" accept="image/jpeg,image/png,image/webp,.tif,.tiff" class="hidden" />
+      </div>
+
+      <!-- TARJETA COMPACTA Y CLARA CUANDO YA HAY FOTO CARGADA -->
+      <div id="barra-foto-cargada" class="hidden p-4 rounded-2xl bg-slate-50 border-2 border-blue-300 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div class="flex items-center gap-4 min-w-0">
+          <img id="thumb-foto-activa" src="" alt="Foto actual" class="w-20 h-20 object-contain rounded-xl border-2 border-slate-300 checkerboard bg-white shrink-0" />
+          <div class="min-w-0">
+            <div id="foto-archivo-badge" class="font-black text-slate-900 text-base truncate">Imagen cargada</div>
+            <div id="foto-dimensiones-origen" class="text-xs font-bold text-slate-600 mt-0.5">Lista para trabajar</div>
+            <div class="text-xs text-blue-700 font-bold mt-1 flex items-center gap-1">
+              <span data-ui-icon="arrowRight" data-ui-cls="w-3.5 h-3.5"></span>
+              <span>Ahora elige abajo en el Paso 2 qué deseas hacer con esta imagen</span>
+            </div>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button id="btn-abrir-recortador" type="button" class="py-3 px-4 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 font-black text-sm shadow transition inline-flex items-center gap-2">
+            <span data-ui-icon="crop" data-ui-cls="w-4 h-4"></span>
+            <span>Recortar Solo una Parte</span>
+          </button>
+          <button id="btn-deshacer-recorte" type="button" class="hidden py-3 px-3.5 rounded-xl bg-white hover:bg-slate-100 text-slate-800 font-extrabold text-xs border-2 border-slate-300 inline-flex items-center gap-1.5">
+            <span data-ui-icon="undo" data-ui-cls="w-3.5 h-3.5"></span>
+            <span>Foto Completa</span>
+          </button>
+          <button id="btn-cambiar-foto" type="button" class="py-3 px-4 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-extrabold text-sm shadow transition inline-flex items-center gap-2">
+            <span data-ui-icon="refresh" data-ui-cls="w-4 h-4"></span>
+            <span>Subir Otra Foto</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- LIENZO VISUAL INTERACTIVO PARA RECORTAR ZONA DESEADA -->
+      <div id="panel-recorte-zona" class="hidden p-5 rounded-2xl bg-slate-900 text-white space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h4 class="font-black text-amber-400 text-base sm:text-lg flex items-center gap-2">
+              <span data-ui-icon="crop" data-ui-cls="w-5 h-5"></span>
+              <span>Arrastra el mouse encerrando SOLO el letrero o dibujo que quieres</span>
+            </h4>
+            <p class="text-xs text-slate-300">Deja afuera la calle, personas, paredes o cables que no sirven.</p>
+          </div>
+          <span id="lbl-dimension-recorte" class="px-3 py-1 rounded-lg bg-slate-800 text-amber-300 text-xs font-mono font-bold">Selecciona un área</span>
+        </div>
+
+        <div class="flex justify-center overflow-hidden bg-slate-950 p-3 rounded-xl border border-slate-700">
+          <div id="crop-stage" class="crop-stage-container">
+            <img id="img-crop-source" src="" alt="Recortar zona" />
+            <div id="crop-box" class="crop-selection-box hidden"></div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-center gap-3">
+          <button id="btn-aplicar-recorte-zona" type="button" class="py-3.5 px-8 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-base shadow-lg transition inline-flex items-center gap-2">
+            <span data-ui-icon="check" data-ui-cls="w-5 h-5"></span>
+            <span>Quedarme Solo con Esta Parte</span>
+          </button>
+          <button id="btn-cancelar-recorte-zona" type="button" class="py-3.5 px-6 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-bold text-sm transition inline-flex items-center gap-2">
+            <span data-ui-icon="x" data-ui-cls="w-4 h-4"></span>
+            <span>Cancelar</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================
+         PASO 2: ELEGIR QUÉ HACER (5 BOTONES GRANDES Y SIMPLES)
+         ===================================================== -->
+    <section class="bg-white rounded-3xl border-2 border-slate-200 p-5 sm:p-6 shadow-sm space-y-5">
+      <div class="flex items-center gap-3">
+        <span class="w-9 h-9 rounded-full bg-blue-700 text-white font-black text-lg flex items-center justify-center shadow">2</span>
+        <div>
+          <h2 class="text-xl sm:text-2xl font-black text-slate-900">¿Qué quieres hacer?</h2>
+          <p class="text-xs sm:text-sm text-slate-600">Toca una de las tarjetas grandes y presiona el botón de iniciar.</p>
+        </div>
+      </div>
+
+      <!-- 5 Tarjetas Grandes de Acción -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <button type="button" data-accion-taller="quitar_fondo" class="btn-accion-taller accion-card-active p-4 rounded-2xl border-2 border-slate-200 bg-white text-left transition">
+          <div class="w-11 h-11 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center mb-2.5" data-ui-icon="eraser" data-ui-cls="w-6 h-6"></div>
+          <div class="font-black text-slate-900 text-base leading-tight">1. Quitar Fondo</div>
+          <div class="text-xs text-slate-600 mt-1">Deja personas, productos o logos en PNG transparente.</div>
+          <span class="inline-block mt-2 text-[11px] font-extrabold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">Local · Rápido</span>
+        </button>
+
+        <button type="button" data-accion-taller="mejorar_calidad" class="btn-accion-taller p-4 rounded-2xl border-2 border-slate-200 bg-white hover:border-blue-400 text-left transition">
+          <div class="w-11 h-11 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center mb-2.5" data-ui-icon="zoomIn" data-ui-cls="w-6 h-6"></div>
+          <div class="font-black text-slate-900 text-base leading-tight">2. Mejorar Nitidez / CMYK</div>
+          <div class="text-xs text-slate-600 mt-1">Aumenta resolución (x2 / x4) para gigantografía o pasa a CMYK.</div>
+          <span class="inline-block mt-2 text-[11px] font-extrabold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">Local · Alta Nitidez</span>
+        </button>
+
+        <button type="button" data-accion-taller="recrear_ia" class="btn-accion-taller p-4 rounded-2xl border-2 border-slate-200 bg-white hover:border-indigo-400 text-left transition">
+          <div class="w-11 h-11 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center mb-2.5" data-ui-icon="wand" data-ui-cls="w-6 h-6"></div>
+          <div class="font-black text-slate-900 text-base leading-tight">3. Restaurar Foto de Celular</div>
+          <div class="text-xs text-slate-600 mt-1">Quita cables o sombras, endereza el letrero y lo deja plano.</div>
+          <span class="inline-block mt-2 text-[11px] font-extrabold px-2 py-0.5 rounded bg-indigo-100 text-indigo-800">Reconstrucción Digital</span>
+        </button>
+
+        <button type="button" data-accion-taller="solo_canva" class="btn-accion-taller p-4 rounded-2xl border-2 border-slate-200 bg-white hover:border-teal-400 text-left transition">
+          <div class="w-11 h-11 rounded-xl bg-teal-100 text-teal-700 flex items-center justify-center mb-2.5" data-ui-icon="layers" data-ui-cls="w-6 h-6"></div>
+          <div class="font-black text-slate-900 text-base leading-tight">4. Desglosar Imagen en Canva</div>
+          <div class="text-xs text-slate-600 mt-1">Separa letras, objetos y fondo con todos sus colores listos para editar en Canva.</div>
+          <span class="inline-block mt-2 text-[11px] font-extrabold px-2 py-0.5 rounded bg-teal-100 text-teal-800">Directo a Canva</span>
+        </button>
+
+        <button type="button" data-accion-taller="crear_texto_ia" class="btn-accion-taller p-4 rounded-2xl border-2 border-slate-200 bg-white hover:border-purple-400 text-left transition sm:col-span-2 lg:col-span-1">
+          <div class="w-11 h-11 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center mb-2.5" data-ui-icon="penTool" data-ui-cls="w-6 h-6"></div>
+          <div class="font-black text-slate-900 text-base leading-tight">5. Crear Diseño desde Cero</div>
+          <div class="text-xs text-slate-600 mt-1">Describe lo que necesitas y genera una base limpia nueva.</div>
+          <span class="inline-block mt-2 text-[11px] font-extrabold px-2 py-0.5 rounded bg-purple-100 text-purple-800">Sin subir foto</span>
+        </button>
+      </div>
+
+      <!-- SUB-OPCIONES A: QUITAR FONDO / MEJORAR CALIDAD LOCAL -->
+      <div id="subpanel-local-proceso" class="p-5 rounded-2xl bg-slate-50 border-2 border-slate-200 space-y-4">
+        <!-- Opciones de modo de recorte (solo visibles en Quitar Fondo) -->
+        <div id="bloque-opciones-quitafondo" class="space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-black text-slate-900 text-sm sm:text-base">¿Qué tipo de imagen vas a recortar?</span>
+            <div class="flex items-center gap-2 text-xs font-bold text-slate-600">
+              <span>Limpieza de borde:</span>
+              <input id="rng-tolerancia-borde" type="range" min="14" max="62" value="32" class="w-28 accent-blue-700 cursor-pointer" />
+              <span id="lbl-tolerancia-borde" class="px-2 py-0.5 rounded bg-white border border-slate-300 font-extrabold text-slate-800">Normal</span>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <label class="modo-recorte-card p-3.5 rounded-2xl border-2 border-blue-600 bg-white flex items-start gap-3 cursor-pointer">
+              <input type="radio" name="modo-recorte" value="ia_alta_precision" checked class="mt-1 w-5 h-5 accent-blue-700" />
+              <div class="flex items-start gap-2.5">
+                <span class="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center shrink-0" data-ui-icon="user" data-ui-cls="w-4 h-4"></span>
+                <div>
+                  <div class="font-black text-slate-900 text-sm sm:text-base">Es una Foto / Persona / Producto</div>
+                  <div class="text-xs text-slate-600">Candidatos, personas, platos de comida, balones de gas, herramientas.</div>
+                </div>
+              </div>
+            </label>
+            <label class="modo-recorte-card p-3.5 rounded-2xl border-2 border-slate-200 bg-white/70 flex items-start gap-3 cursor-pointer">
+              <input type="radio" name="modo-recorte" value="logo_color_solido" class="mt-1 w-5 h-5 accent-blue-700" />
+              <div class="flex items-start gap-2.5">
+                <span class="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0" data-ui-icon="tag" data-ui-cls="w-4 h-4"></span>
+                <div>
+                  <div class="font-black text-slate-900 text-sm sm:text-base">Es un Logo con fondo de 1 solo color</div>
+                  <div class="text-xs text-slate-600">Logos sobre fondo verde, blanco, negro o azul (corte limpio sin borde gris).</div>
+                </div>
+              </div>
+            </label>
+          </div>
+          <input id="chk-quitar-fondo" type="checkbox" checked class="hidden" />
+        </div>
+
+        <!-- Opciones de Super-Resolución (visibles en Mejorar Nitidez) -->
+        <div id="bloque-opciones-resolucion" class="hidden space-y-3">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2">
+              <div class="font-black text-slate-900 text-sm">¿Cuánto quieres mejorar el tamaño y nitidez?</div>
+              <div class="flex flex-wrap items-center gap-4 text-sm font-bold pt-1">
+                <label class="flex items-center gap-1.5 cursor-pointer">
+                  <input type="radio" name="escala-foto" value="1" checked class="w-5 h-5 accent-blue-700" />
+                  <span>Mismo tamaño (Limpiar nitidez)</span>
+                </label>
+                <label class="flex items-center gap-1.5 cursor-pointer">
+                  <input type="radio" name="escala-foto" value="2" class="w-5 h-5 accent-blue-700" />
+                  <span>Doble (x2)</span>
+                </label>
+                <label class="flex items-center gap-1.5 cursor-pointer">
+                  <input type="radio" name="escala-foto" value="4" class="w-5 h-5 accent-blue-700" />
+                  <span>Gigantografía (x4)</span>
+                </label>
+              </div>
+              <label class="flex items-center gap-2 text-xs font-bold text-blue-800 pt-1 cursor-pointer">
+                <input id="chk-mejorar-calidad" type="checkbox" checked class="w-4 h-4 accent-blue-700 rounded" />
+                <span>Activar filtro de alta definición y contraste</span>
+              </label>
+            </div>
+            <div class="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2">
+              <label for="sel-formato-cmyk" class="block font-black text-slate-900 text-sm">Formato si vas a descargar en CMYK:</label>
+              <select id="sel-formato-cmyk" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 font-bold text-sm bg-white">
+                <option value="TIFF">TIFF CMYK 300 DPI (Recomendado CorelDRAW)</option>
+                <option value="JPG">JPG CMYK 300 DPI (Más liviano)</option>
+              </select>
+              <label class="flex items-center gap-2 text-xs font-bold text-slate-700 pt-1 cursor-pointer">
+                <input id="chk-tambien-quitar-fondo" type="checkbox" class="w-4 h-4 accent-blue-700 rounded" />
+                <span>También quitarle el fondo al mismo tiempo</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <button id="btn-procesar-foto" type="button" class="w-full py-4 px-8 rounded-2xl bg-blue-700 hover:bg-blue-800 text-white font-black text-lg shadow-lg transition flex items-center justify-center gap-2.5">
+          <span data-ui-icon="eraser" data-ui-cls="w-6 h-6"></span>
+          <span>Quitar Fondo Ahora</span>
+        </button>
+      </div>
+
+      <!-- SUB-OPCIONES B: RESTAURACIÓN DIGITAL, FONDO SIN LETRAS O CREAR DESDE TEXTO -->
+      <div id="subpanel-ia-proceso" class="hidden p-5 rounded-2xl bg-indigo-50/70 border-2 border-indigo-200 space-y-4">
+        <div id="selector-submodo-restaurar" class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <label class="card-submodo-ia p-3.5 rounded-2xl border-2 border-indigo-600 bg-white flex items-start gap-3 cursor-pointer">
+            <input type="radio" name="submodo-restaurar-ia" value="recrear_recorte" checked class="mt-1 w-5 h-5 accent-indigo-700" />
+            <div>
+              <div class="font-black text-slate-900 text-sm">Restaurar Letrero Completo (sin cables ni calle)</div>
+              <div class="text-xs text-slate-600">Quita cables, sombras y pixelado y lo abre separado en capas editables en Canva.</div>
+            </div>
+          </label>
+          <label class="card-submodo-ia p-3.5 rounded-2xl border-2 border-slate-200 bg-white/70 flex items-start gap-3 cursor-pointer">
+            <input type="radio" name="submodo-restaurar-ia" value="fondo_sin_letras" class="mt-1 w-5 h-5 accent-indigo-700" />
+            <div>
+              <div class="font-black text-slate-900 text-sm">Sacar SOLO el Fondo Limpio (Quitar todas las letras)</div>
+              <div class="text-xs text-slate-600">Ideal para banners complejos (ej. Venta de Gas): deja el paisaje limpio para armar las letras perfectas en Pestaña 1 / CorelDRAW.</div>
+            </div>
+          </label>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label for="inp-instruccion-ia" id="lbl-instruccion-ia" class="block text-sm font-black text-slate-900">
+              Indicaciones opcionales para restaurar la foto (puedes dejarlo vacío):
+            </label>
+            <div id="chips-sugerencias-ia" class="flex flex-wrap gap-1.5">
+              <button type="button" data-chip="Quitar cables de luz y sombras, dejar el letrero plano frontal limpio y nítido para imprenta" class="chip-ia px-3 py-1 rounded-lg bg-white hover:bg-indigo-100 text-indigo-900 text-xs font-extrabold border border-indigo-300">
+                + Quitar cables y dejar frontal
+              </button>
+              <button type="button" data-chip="Mejorar al máximo las letras y dibujos con colores limpios y alto contraste" class="chip-ia px-3 py-1 rounded-lg bg-white hover:bg-indigo-100 text-indigo-900 text-xs font-extrabold border border-indigo-300">
+                + Mejorar letras y dibujos
+              </button>
+            </div>
+          </div>
+          <textarea id="inp-instruccion-ia" rows="2"
+            placeholder="Puedes dejarlo vacío para restaurar la foto automáticamente, o escribir por ejemplo: Quitar los cables y cambiar el texto a BARBERÍA EL REY..."
+            class="w-full p-3.5 rounded-xl border-2 border-slate-300 bg-white font-semibold text-sm focus:outline-none focus:border-indigo-600"></textarea>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
+          <div>
+            <label for="sel-proporcion-ia" class="block text-xs font-bold text-slate-700 mb-1">Forma del diseño:</label>
+            <select id="sel-proporcion-ia" class="w-full px-3 py-3 rounded-xl border-2 border-slate-300 font-bold text-sm bg-white">
+              <option value="Mantener misma proporción de la imagen recortada">Igual a la foto / recorte</option>
+              <option value="16:9 Horizontal ancho (Letrero de fachada)">Horizontal (Letrero Fachada)</option>
+              <option value="9:16 Vertical (Banner / Caballete)">Vertical (Banner / Parante)</option>
+              <option value="1:1 Cuadrado (Bandera / Logo / Sticker)">Cuadrado (1:1)</option>
+              <option value="4:3 Horizontal clásico (Placa / Señalética)">Placa / Cartel (4:3)</option>
+            </select>
+          </div>
+          <div>
+            <label for="inp-titulo-ia-canva" class="block text-xs font-bold text-slate-700 mb-1">Nombre para guardarlo (opcional):</label>
+            <input id="inp-titulo-ia-canva" type="text" placeholder="Ej. Letrero Barbería"
+              class="w-full px-3.5 py-3 rounded-xl border-2 border-slate-300 bg-white font-bold text-sm" />
+          </div>
+          <label id="lbl-box-ia-canva" class="p-3 rounded-xl bg-slate-100 border-2 border-slate-300 flex items-center gap-2.5 cursor-pointer">
+            <input id="chk-ia-desglosar-canva" type="checkbox" class="w-6 h-6 accent-teal-700 rounded" />
+            <span class="text-xs sm:text-sm font-extrabold text-slate-800">También desglosar en Canva (más lento)</span>
+          </label>
+        </div>
+
+        <button id="btn-ejecutar-ia-estudio" type="button"
+          class="w-full py-4 px-8 rounded-2xl bg-indigo-700 hover:bg-indigo-800 text-white font-black text-lg shadow-lg transition flex items-center justify-center gap-2.5">
+          <span data-ui-icon="wand" data-ui-cls="w-6 h-6"></span>
+          <span>Restaurar Foto Rápido (Solo Imagen Limpia)</span>
+        </button>
+      </div>
+
+      <!-- SUB-OPCIONES C: DESGLOSE DIRECTO Y RÁPIDO EN CANVA -->
+      <div id="subpanel-canva-proceso" class="hidden p-5 rounded-2xl bg-teal-50/80 border-2 border-teal-300 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5">
+            <span class="w-9 h-9 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0" data-ui-icon="layers" data-ui-cls="w-5 h-5"></span>
+            <div>
+              <div class="font-black text-slate-900 text-sm sm:text-base">Desglosar Imagen Directo en Canva (Fondo, Objetos y Letras)</div>
+              <div class="text-xs text-slate-600">Envía tu imagen en modo rápido conservando todos sus colores para editarla al gusto en Canva.</div>
+            </div>
+          </div>
+          <span id="canva-badge-puente" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-900 border border-emerald-300">
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block"></span>
+            <span>Canva conectado</span>
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+          <div class="md:col-span-5">
+            <label for="inp-titulo-canva" class="block text-xs font-bold text-slate-700 mb-1">Nombre del trabajo (opcional):</label>
+            <input id="inp-titulo-canva" type="text" placeholder="Ej. Banner Venta de Gas"
+              class="w-full px-3.5 py-3.5 border-2 border-slate-300 rounded-xl bg-white font-bold text-sm focus:outline-none focus:border-teal-600" />
+          </div>
+          <div class="md:col-span-7">
+            <button id="btn-desglosar-canva" type="button"
+              class="w-full py-4 px-6 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-black text-base sm:text-lg shadow-lg transition flex items-center justify-center gap-2.5">
+              <span data-ui-icon="layers" data-ui-cls="w-6 h-6"></span>
+              <span>Desglosar en Canva (Separar Capas Editables)</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="canva-dropzone" class="border-2 border-dashed border-teal-400 hover:border-teal-600 rounded-2xl p-4 bg-white/85 hover:bg-white text-center cursor-pointer transition flex items-center justify-center gap-2.5">
+          <span class="text-teal-700" data-ui-icon="folder" data-ui-cls="w-5 h-5"></span>
+          <span class="text-xs sm:text-sm font-extrabold text-teal-950">O haz clic / arrastra aquí otra imagen directo para desglosarla al instante</span>
+          <input id="inp-canva-archivo-directo" type="file" accept="image/*,.tif,.tiff" class="hidden" />
+        </div>
+      </div>
+
+      <!-- Respaldo manual solo si el servidor se abrió fuera de Antigravity -->
+      <div id="canva-orden-manual-box" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-300 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-extrabold text-amber-900">Orden lista para pegar en Antigravity (modo fuera de sesión):</span>
+          <button id="btn-copiar-orden-canva" type="button" class="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-xs font-bold">Copiar orden</button>
+        </div>
+        <textarea id="canva-orden-manual-txt" rows="2" class="w-full p-2 rounded-lg border border-amber-300 bg-white text-xs font-mono"></textarea>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         APARTADO GRANDE DE CARGA EN VIVO (VISIBLE MIENTRAS TRABAJA)
+         ===================================================================== -->
+    <section id="panel-carga-proceso" class="hidden bg-slate-900 text-white rounded-3xl border-4 border-blue-500 p-6 sm:p-8 shadow-2xl space-y-5">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="flex items-center gap-4">
+          <div class="w-14 h-14 rounded-2xl bg-blue-600 text-white flex items-center justify-center animate-spin shrink-0" data-ui-icon="settings" data-ui-cls="w-8 h-8"></div>
+          <div>
+            <div id="carga-titulo" class="text-xl sm:text-2xl font-black text-amber-400">
+              Trabajando en tu imagen... Por favor espera
+            </div>
+            <div id="carga-subtitulo" class="text-sm sm:text-base font-semibold text-slate-200 mt-0.5">
+              Preparando proceso...
+            </div>
+          </div>
+        </div>
+        <div class="px-4 py-2 rounded-2xl bg-slate-800 border border-slate-700 text-center shrink-0">
+          <div class="text-[11px] text-slate-400 font-bold uppercase">Tiempo</div>
+          <div id="carga-cronometro" class="text-2xl font-mono font-black text-sky-300">0s</div>
+        </div>
+      </div>
+
+      <!-- Barra de progreso grande con porcentaje -->
+      <div class="space-y-2">
+        <div class="w-full h-6 bg-slate-800 rounded-full overflow-hidden border border-slate-700 p-0.5">
+          <div id="carga-barra-relleno" class="h-full rounded-full progress-bar-animated" style="width: 12%"></div>
+        </div>
+        <div class="flex items-center justify-between text-xs font-bold text-slate-300 px-1">
+          <span id="carga-etapa-texto">Iniciando...</span>
+          <span id="carga-porcentaje-texto">12%</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         APARTADO GRANDE DE "LISTO / TERMINADO" (RESULTADO LISTO PARA USAR)
+         ===================================================================== -->
+    <section id="panel-terminado-exito" class="hidden panel-terminado-anim bg-emerald-50 rounded-3xl border-4 border-emerald-500 p-5 sm:p-6 shadow-xl space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b-2 border-emerald-200">
+        <div class="flex items-center gap-3">
+          <div class="w-12 h-12 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow" data-ui-icon="check" data-ui-cls="w-7 h-7"></div>
+          <div>
+            <h3 id="exito-titulo" class="text-xl sm:text-2xl font-black text-emerald-950">
+              ¡YA TERMINÓ! Tu trabajo está listo
+            </h3>
+            <p id="exito-subtitulo" class="text-xs sm:text-sm font-bold text-emerald-800">
+              Puedes descargarlo o abrirlo directamente abajo.
+            </p>
+          </div>
+        </div>
+        <span id="exito-tiempo-badge" class="px-3.5 py-1.5 rounded-full bg-emerald-200 text-emerald-950 text-xs font-black">
+          Completado
+        </span>
+      </div>
+
+      <!-- CONTENIDO A: RESULTADO LOCAL (COMPARADOR ANTES / DESPUÉS + 4 BOTONES GRANDES) -->
+      <div id="foto-panel-resultado" class="hidden space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span id="foto-info-resolucion" class="text-sm font-extrabold text-slate-900"></span>
+          <span class="text-xs font-extrabold text-blue-800 bg-white px-3 py-1 rounded-full border border-blue-200 inline-flex items-center gap-1.5">
+            <span data-ui-icon="sliders" data-ui-cls="w-3.5 h-3.5"></span>
+            <span>Mueve la barra azul central para comparar ANTES y DESPUÉS</span>
+          </span>
+        </div>
+
+        <div id="comparador-contenedor" class="compare-wrapper checkerboard border-2 border-slate-300 bg-white">
+          <div class="compare-layer">
+            <img id="img-despues" src="" alt="Después" />
+          </div>
+          <div id="clip-antes" class="compare-before-clip bg-slate-200">
+            <div class="compare-layer">
+              <img id="img-antes" src="" alt="Antes" />
+            </div>
+          </div>
+          <span class="absolute top-3 left-3 z-20 px-3 py-1 rounded-lg bg-slate-900/85 text-white text-xs font-black">ANTES</span>
+          <span class="absolute top-3 right-3 z-20 px-3 py-1 rounded-lg bg-emerald-700 text-white text-xs font-black">DESPUÉS (LISTA)</span>
+          <div id="linea-comparador" class="compare-divider">
+            <div class="compare-handle">⇄</div>
+          </div>
+        </div>
+
+        <input id="slider-comparador" type="range" min="0" max="100" value="50" class="w-full accent-blue-700 cursor-pointer" />
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 pt-1">
+          <button id="btn-descargar-sin-fondo" type="button" class="py-3.5 px-3 rounded-2xl bg-slate-900 hover:bg-black text-white font-black text-xs shadow-md transition flex items-center justify-center gap-1.5">
+            <span data-ui-icon="download" data-ui-cls="w-4 h-4"></span>
+            <span>PNG sin fondo</span>
+          </button>
+          <button id="btn-descargar-mejorada-rgb" type="button" class="py-3.5 px-3 rounded-2xl bg-blue-700 hover:bg-blue-800 text-white font-black text-xs shadow-md transition flex items-center justify-center gap-1.5">
+            <span data-ui-icon="zoomIn" data-ui-cls="w-4 h-4"></span>
+            <span>Descargar RGB</span>
+          </button>
+          <button id="btn-descargar-cmyk" type="button" class="py-3.5 px-3 rounded-2xl bg-purple-700 hover:bg-purple-800 text-white font-black text-xs shadow-md transition flex items-center justify-center gap-1.5">
+            <span data-ui-icon="printer" data-ui-cls="w-4 h-4"></span>
+            <span>CMYK Imprenta</span>
+          </button>
+          <button id="btn-enviar-a-letrero" type="button" class="py-3.5 px-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-md transition flex items-center justify-center gap-1.5">
+            <span data-ui-icon="arrowRight" data-ui-cls="w-4 h-4"></span>
+            <span>Usar como Producto (P.1)</span>
+          </button>
+          <button id="btn-enviar-como-fondo" type="button" class="py-3.5 px-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs shadow-md transition flex items-center justify-center gap-1.5">
+            <span data-ui-icon="image" data-ui-cls="w-4 h-4"></span>
+            <span>Usar como Fondo (P.1)</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- CONTENIDO B: RESULTADO DE DESGLOSE EN CAPAS (CANVA + PDF CORELDRAW) Y RESTAURACIÓN -->
+      <div id="ia-canva-panel-resultado" class="hidden bg-white rounded-2xl border-2 border-emerald-300 p-5 space-y-4">
+        <div class="flex flex-col md:flex-row items-center gap-6">
+          <img id="exito-ia-img" src="" alt="Resultado" class="hidden max-h-64 rounded-2xl border-2 border-slate-300 shadow-md checkerboard object-contain" />
+          <div class="flex-1 space-y-3 text-center md:text-left">
+            <h4 id="exito-ia-nombre" class="text-xl font-black text-slate-900"></h4>
+            <p id="exito-ia-detalle" class="text-sm text-slate-600 font-semibold"></p>
+            <div id="exito-ia-botones" class="flex flex-wrap items-center justify-center md:justify-start gap-3 pt-2"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================
+         HISTORIAL DE TRABAJOS ANTERIORES EN CANVA Y RESTAURACIÓN
+         ===================================================== -->
+    <section class="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="font-black text-slate-800 text-base flex items-center gap-2">
+          <span class="w-7 h-7 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center" data-ui-icon="clock" data-ui-cls="w-4 h-4"></span>
+          <span>Trabajos Recientes Guardados (Canva y Restaurados)</span>
+        </h3>
+        <button id="btn-refrescar-canva" type="button" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-extrabold text-slate-700 inline-flex items-center gap-1.5">
+          <span data-ui-icon="refresh" data-ui-cls="w-3.5 h-3.5"></span>
+          <span>Actualizar lista</span>
+        </button>
+      </div>
+      <div id="canva-historial-lista" class="space-y-2.5"></div>
+    </section>
+
+  </main>
+
+  <!-- =========================================================================
+       PESTAÑA 3: COTIZADOR RÁPIDO DE TALLER (EN SOLES - S/)
+       ========================================================================= -->
+  <main id="tab-cotizador" class="hidden max-w-[960px] mx-auto px-4 sm:px-6 pt-6 space-y-5">
+    <div class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5">
+          <span class="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0" data-ui-icon="calculator" data-ui-cls="w-5 h-5"></span>
+          <div>
+            <h2 class="text-xl font-black text-slate-900">Cotizador Rápido en Soles (S/)</h2>
+            <p class="text-xs text-slate-500">Los precios que edites quedan guardados automáticamente en esta computadora.</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btn-traer-medidas" type="button" class="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 text-xs font-extrabold border border-blue-200 inline-flex items-center gap-1.5">
+            <span data-ui-icon="ruler" data-ui-cls="w-3.5 h-3.5"></span>
+            <span>Traer medidas de Pestaña 1</span>
+          </button>
+          <button id="btn-restaurar-precios" type="button" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">
+            Restaurar precios
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+        <div>
+          <label for="cot-ancho" class="block text-xs font-bold text-slate-700 mb-1">Ancho (cm)</label>
+          <input id="cot-ancho" type="number" min="5" value="300" class="w-full px-3 py-2 border border-slate-300 rounded-lg font-extrabold text-base" />
+        </div>
+        <div>
+          <label for="cot-alto" class="block text-xs font-bold text-slate-700 mb-1">Alto (cm)</label>
+          <input id="cot-alto" type="number" min="5" value="100" class="w-full px-3 py-2 border border-slate-300 rounded-lg font-extrabold text-base" />
+        </div>
+        <div>
+          <label for="cot-cantidad" class="block text-xs font-bold text-slate-700 mb-1">Cantidad</label>
+          <input id="cot-cantidad" type="number" min="1" value="1" class="w-full px-3 py-2 border border-slate-300 rounded-lg font-extrabold text-base" />
+        </div>
+        <div>
+          <label for="cot-extra" class="block text-xs font-bold text-slate-700 mb-1">Instalación / Extra (S/)</label>
+          <input id="cot-extra" type="number" min="0" step="5" value="0" class="w-full px-3 py-2 border border-slate-300 rounded-lg font-extrabold text-base" />
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 px-1">
+        <div class="text-sm font-bold text-slate-700">
+          Área calculada: <span id="cot-area-m2" class="text-lg font-black text-blue-700">3.00 m²</span>
+        </div>
+        <label class="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+          <input id="chk-minimo-m2" type="checkbox" class="w-4 h-4 accent-blue-700 rounded" />
+          <span>Cobrar mínimo 1.00 m² en medidas pequeñas</span>
+        </label>
+      </div>
+
+      <!-- Lista de Materiales Editables -->
+      <div id="cot-lista-materiales" class="space-y-3"></div>
+    </div>
+  </main>
+
+  <!-- =========================================================================
+       PESTAÑA 4: CATÁLOGO Y ESTILOS GUARDADOS DEL TALLER
+       ========================================================================= -->
+  <main id="tab-memoria" class="hidden max-w-[1360px] mx-auto px-4 sm:px-6 pt-6 space-y-6">
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <!-- Paso 1 y Etiquetas -->
+      <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <div class="flex items-start gap-3">
+          <span class="w-9 h-9 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center shrink-0" data-ui-icon="bookmark" data-ui-cls="w-5 h-5"></span>
+          <div>
+            <h2 class="text-xl font-black text-slate-900">Guardar Estilo desde Foto Real</h2>
+            <p class="text-xs text-slate-600">Sube una foto de un trabajo anterior del taller para extraer sus colores, proporción y estilo reutilizable.</p>
+          </div>
+        </div>
+
+        <div id="mem-dropzone" class="border-2 border-dashed border-slate-300 hover:border-blue-600 rounded-2xl p-6 bg-slate-50 text-center cursor-pointer transition flex flex-col items-center justify-center gap-2">
+          <span class="w-12 h-12 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center" data-ui-icon="upload" data-ui-cls="w-6 h-6"></span>
+          <div class="font-extrabold text-slate-800 text-sm">1. Subir foto de referencia (letrero, placa, señal o logo)</div>
+          <div class="text-xs text-slate-500">Se guardará automáticamente en la carpeta <code class="font-bold">referencias/</code></div>
+          <input id="mem-input" type="file" accept="image/*" class="hidden" />
+          <img id="mem-img-preview" src="" alt="Vista previa" class="hidden mx-auto mt-3 max-h-44 rounded-lg border border-slate-300 shadow-sm" />
+        </div>
+
+        <div id="mem-estado-carga" class="text-xs font-bold text-blue-700"></div>
+
+        <!-- Etiquetas rápidas manuales + descripción breve -->
+        <div class="space-y-2 pt-2 border-t border-slate-100">
+          <label class="block text-xs font-extrabold text-slate-700">Etiquetas rápidas opcionales para clasificar el estilo:</label>
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" data-tag="Fachada comercial" class="mem-tag-btn px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-bold">Fachada</button>
+            <button type="button" data-tag="Letrero bandera esquinado" class="mem-tag-btn px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-bold">Bandera</button>
+            <button type="button" data-tag="Placa acrílico elegante" class="mem-tag-btn px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-bold">Placa Acrílico</button>
+            <button type="button" data-tag="Señalética normativa" class="mem-tag-btn px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-bold">Señalética</button>
+            <button type="button" data-tag="Logotipo monograma" class="mem-tag-btn px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-bold">Logotipo</button>
+            <button type="button" data-tag="Marco doble" class="mem-tag-btn px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-bold">Marco Doble</button>
+            <button type="button" data-tag="Alto contraste" class="mem-tag-btn px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-bold">Alto Contraste</button>
+          </div>
+          <input id="mem-descripcion-manual" type="text" placeholder="Descripción breve opcional (ej. Placa negra con letras doradas para abogado)"
+            class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-semibold" />
+          <button id="btn-reestructurar-ia" type="button" class="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-extrabold transition inline-flex items-center justify-center gap-2">
+            <span data-ui-icon="sliders" data-ui-cls="w-4 h-4"></span>
+            <span>Ajustar Ficha según Etiquetas</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Paso 2 y 3: Paleta Extraída y Guardado en SQLite -->
+      <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-lg font-black text-slate-900 flex items-center gap-2">
+            <span class="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center" data-ui-icon="palette" data-ui-cls="w-4 h-4"></span>
+            <span>2. Paleta y Ficha de Estilo para Guardar</span>
+          </h3>
+          <span id="mem-badge-metodo" class="inline-block px-3 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-600">
+            Sube una foto o completa la ficha
+          </span>
+        </div>
+
+        <div id="mem-panel-ficha" class="space-y-4">
+          <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="text-xs font-bold text-slate-500 mb-1">Colores dominantes detectados (HEX):</div>
+              <div id="mem-swatches" class="flex flex-wrap gap-2">
+                <span class="text-xs text-slate-400">Se mostrarán al subir una imagen</span>
+              </div>
+            </div>
+            <div class="text-right">
+              <div class="text-xs font-bold text-slate-500">Proporción física:</div>
+              <div id="mem-proporcion" class="text-sm font-black text-slate-900">-</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label for="mem-nombre" class="block text-xs font-bold text-slate-700 mb-1">Nombre fácil para el taller *</label>
+              <input id="mem-nombre" type="text" placeholder="Ej. Placa Abogado Acrílico Negro"
+                class="w-full px-3.5 py-2 border-2 border-slate-300 rounded-xl font-extrabold text-sm" />
+            </div>
+            <div>
+              <label for="mem-apartado" class="block text-xs font-bold text-slate-700 mb-1">Asignar al Apartado</label>
+              <select id="mem-apartado" class="w-full px-3 py-2 border-2 border-slate-300 rounded-xl font-bold text-sm bg-white">
+                <option value="fachadas">1. Fachadas y Gigantografías</option>
+                <option value="bandera">2. Letreros Esquinados / Bandera</option>
+                <option value="placas">3. Placas (Acrílico / Oficinas)</option>
+                <option value="senaletica">4. Señalética Normativa / Comercial</option>
+                <option value="logotipos">5. Logotipos Minimalistas</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-3">
+            <div>
+              <label for="mem-color-fondo" class="block text-xs font-bold text-slate-700 mb-1">Color Fondo</label>
+              <input id="mem-color-fondo" type="color" value="#111111" class="w-full h-10" />
+            </div>
+            <div>
+              <label for="mem-color-texto" class="block text-xs font-bold text-slate-700 mb-1">Color Letras</label>
+              <input id="mem-color-texto" type="color" value="#FFFFFF" class="w-full h-10" />
+            </div>
+            <div>
+              <label for="mem-color-acento" class="block text-xs font-bold text-slate-700 mb-1">Color Acento / Marco</label>
+              <input id="mem-color-acento" type="color" value="#D4AF37" class="w-full h-10" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label for="mem-tipografia" class="block text-xs font-bold text-slate-700 mb-1">Tipografía Sugerida</label>
+              <select id="mem-tipografia" class="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold text-sm bg-white">
+                <option value="Montserrat">Montserrat</option>
+                <option value="Bebas Neue">Bebas Neue</option>
+                <option value="Oswald">Oswald</option>
+                <option value="Impact">Impact</option>
+                <option value="Arial Black">Arial Black</option>
+              </select>
+            </div>
+            <div>
+              <label for="mem-marco" class="block text-xs font-bold text-slate-700 mb-1">Tipo de Marco</label>
+              <select id="mem-marco" class="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold text-sm bg-white">
+                <option value="simple">Simple</option>
+                <option value="doble">Doble Elegante</option>
+                <option value="ninguno">Sin Marco</option>
+              </select>
+            </div>
+            <div>
+              <label for="mem-variacion" class="block text-xs font-bold text-slate-700 mb-1">Variación Preferida</label>
+              <select id="mem-variacion" class="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold text-sm bg-white">
+                <option value="centrado">Clásico Centrado</option>
+                <option value="izquierda">Alineado Izquierda</option>
+                <option value="banda">Banda Inferior</option>
+                <option value="marco">Marco Minimalista</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label for="mem-notas" class="block text-xs font-bold text-slate-700 mb-1">Notas del estilo</label>
+            <input id="mem-notas" type="text" placeholder="Observaciones opcionales"
+              class="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-xs font-semibold" />
+          </div>
+
+          <button id="btn-guardar-estilo" type="button"
+            class="w-full py-3.5 px-5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-black text-base shadow-md transition flex items-center justify-center gap-2">
+            <span data-ui-icon="save" data-ui-cls="w-5 h-5"></span>
+            <span>3. Guardar en Biblioteca del Taller</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Biblioteca Guardada -->
+    <section class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+      <h3 class="text-lg font-black text-slate-900 flex items-center gap-2">
+        <span class="w-7 h-7 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center" data-ui-icon="folder" data-ui-cls="w-4 h-4"></span>
+        <span>Biblioteca de Estilos del Taller</span>
+      </h3>
+      <div id="mem-lista-estilos" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+    </section>
+
+  </main>
+
+  <!-- Scripts de la aplicación -->
+  <script src="/static/js/ui_icons.js"></script>
+  <script src="/static/js/icons_catalog.js"></script>
+  <script src="/static/js/svg_engine.js"></script>
+  <script src="/static/js/tab_fotos.js"></script>
+  <script src="/static/js/tab_canva.js"></script>
+  <script src="/static/js/tab_cotizador.js"></script>
+  <script src="/static/js/tab_memoria.js"></script>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
