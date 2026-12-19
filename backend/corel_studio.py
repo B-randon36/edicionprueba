@@ -1,0 +1,633 @@
+"""
+Estudio IA + CorelDRAW (Orquestador Antigravity + CorelDRAW COM + IAs Locales GPU).
+Permite enviar imágenes y pedidos en lenguaje natural desde Letreros Pro para que
+Antigravity desglose capas con las IAs locales (SAM 2.1, BiRefNet, LaMa, Depth V2, RapidOCR)
+y arme el diseño final 100% editable directamente dentro de CorelDRAW (2022 v24 o 2026 v27).
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import logging
+import os
+import subprocess
+import time
+import urllib.error
+import urllib.request
+import uuid
+import zipfile
+from pathlib import Path
+from typing import Any
+
+from backend.config import COREL_STUDIO_DIR
+
+logger = logging.getLogger("letreros_pro.corel_studio")
+
+GPU_TOOLBOX_ROOT = Path(r"D:\programacionprueba")
+GPU_PYTHON_EXE = GPU_TOOLBOX_ROOT / ".venv" / "Scripts" / "python.exe"
+GPU_TOOLBOX_DOC = GPU_TOOLBOX_ROOT / "TOOLBOX.md"
+
+CDR_UNIT_INCH = 1
+CDR_UNIT_MILLIMETER = 3
+CDR_UNIT_CENTIMETER = 4
+CDR_ALIGN_LEFT = 1
+CDR_ALIGN_RIGHT = 2
+CDR_ALIGN_CENTER = 3
+
+COREL_VERSION_PROGIDS = {
+    "auto": "CorelDRAW.Application",
+    "27": "CorelDRAW.Application.27",
+    "24": "CorelDRAW.Application.24",
+}
+
+_GPU_CACHE: dict[str, Any] | None = None
+
+
+def _hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
+    s = (hex_color or "#000000").strip().lstrip("#")
+    if len(s) == 3:
+        s = "".join(ch * 2 for ch in s)
+    if len(s) != 6:
+        return (0, 0, 0)
+    try:
+        return (int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16))
+    except ValueError:
+        return (0, 0, 0)
+
+
+def _detect_gpu_info() -> dict[str, Any]:
+    global _GPU_CACHE
+    if _GPU_CACHE is not None:
+        return _GPU_CACHE
+
+    info: dict[str, Any] = {
+        "cuda_available": False,
+        "gpu_name": None,
+        "vram_gb": None,
+        "toolbox_ready": GPU_PYTHON_EXE.exists(),
+    }
+    try:
+        proc = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            first_line = proc.stdout.strip().splitlines()[0]
+            parts = [p.strip() for p in first_line.split(",")]
+            if parts:
+                info["cuda_available"] = True
+                info["gpu_name"] = parts[0]
+                if len(parts) > 1 and parts[1].isdigit():
+                    info["vram_gb"] = round(int(parts[1]) / 1024)
+    except Exception:
+        pass
+
+    _GPU_CACHE = info
+    return info
+
+
+def get_corel_studio_status() -> dict[str, Any]:
+    """Check installed CorelDRAW COM versions, GPU toolbox readiness, and Antigravity bridge."""
+    corel: dict[str, Any] = {
+        "installed": False,
+        "versions_available": [],
+        "running": False,
+        "active_version": None,
+        "antigravity_connected": bool(
+            os.environ.get("ANTIGRAVITY_LS_ADDRESS") and os.environ.get("ANTIGRAVITY_CSRF_TOKEN")
+        ),
+    }
+    try:
+        import pythoncom
+        import pywintypes
+        import win32com.client
+
+        pythoncom.CoInitialize()
+        try:
+            for label, prog_id in [
+                ("24", "CorelDRAW.Application.24"),
+                ("27", "CorelDRAW.Application.27"),
+            ]:
+                try:
+                    pywintypes.IID(prog_id)
+                    corel["versions_available"].append(label)
+                except Exception:
+                    pass
+
+            try:
+                pywintypes.IID("CorelDRAW.Application")
+                corel["installed"] = True
+            except Exception:
+                corel["installed"] = len(corel["versions_available"]) > 0
+
+            for prog_id in ["CorelDRAW.Application.24", "CorelDRAW.Application.27", "CorelDRAW.Application"]:
+                try:
+                    app = win32com.client.GetActiveObject(prog_id)
+                    corel["running"] = True
+                    corel["active_version"] = f"{getattr(app, 'VersionMajor', '?')}.{getattr(app, 'VersionMinor', '0')}"
+                    break
+                except Exception:
+                    pass
+        finally:
+            pythoncom.CoUninitialize()
+    except Exception as exc:
+        logger.warning("CorelDRAW status check failed: %s", exc)
+
+    gpu = _detect_gpu_info()
+    return {
+        "ok": True,
+        "gpu": gpu,
+        "corel": corel,
+        "tools": [
+            "SAM 2.1 (Recortes)",
+            "BiRefNet (Fondos)",
+            "LaMa (Limpieza)",
+            "vtracer (Vectores)",
+            "RapidOCR",
+            "CorelDRAW COM",
+        ],
+    }
+
+
+class CorelDesigner:
+    """High-level Python COM helper to create and edit designs live inside CorelDRAW."""
+
+    def __init__(
+        self,
+        *,
+        corel_version: str = "24",  # "24" (CorelDRAW 2022) | "27" (CorelDRAW 2026) | "auto"
+        launch_if_closed: bool = True,
+        dpi: float = 96.0,
+        canvas_w_px: int = 1080,
+        canvas_h_px: int = 1080,
+    ) -> None:
+        self.corel_version = str(corel_version)
+        self.prog_id = COREL_VERSION_PROGIDS.get(self.corel_version, "CorelDRAW.Application")
+        self.launch_if_closed = launch_if_closed
+        self.dpi = float(dpi)
+        self.px_to_mm = 25.4 / self.dpi
+        self.canvas_w_px = int(canvas_w_px)
+        self.canvas_h_px = int(canvas_h_px)
+        self.app: Any = None
+        self.doc: Any = None
+        self._coinit = False
+
+    def __enter__(self) -> "CorelDesigner":
+        self.connect()
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        self.close_com()
+
+    def connect(self) -> Any:
+        import pythoncom
+        import win32com.client
+
+        pythoncom.CoInitialize()
+        self._coinit = True
+
+        try:
+            self.app = win32com.client.GetActiveObject(self.prog_id)
+        except Exception:
+            if not self.launch_if_closed:
+                raise RuntimeError(f"CorelDRAW ({self.prog_id}) no está abierto.")
+            try:
+                self.app = win32com.client.Dispatch(self.prog_id)
+            except Exception:
+                self.app = win32com.client.Dispatch("CorelDRAW.Application")
+
+        self.app.Visible = True
+        return self.app
+
+    def close_com(self) -> None:
+        if self._coinit:
+            import pythoncom
+
+            self.doc = None
+            self.app = None
+            pythoncom.CoUninitialize()
+            self._coinit = False
+
+    def _color(self, hex_color: str) -> Any:
+        r, g, b = _hex_to_rgb(hex_color)
+        col = self.app.CreateColor()
+        col.RGBAssign(r, g, b)
+        return col
+
+    def _px_box_to_corel_mm(
+        self,
+        x_px: float,
+        y_px: float,
+        w_px: float,
+        h_px: float,
+    ) -> tuple[float, float, float, float]:
+        cx = x_px * self.px_to_mm
+        cw = max(0.5, w_px * self.px_to_mm)
+        ch = max(0.5, h_px * self.px_to_mm)
+        cy_bottom = (self.canvas_h_px - (y_px + h_px)) * self.px_to_mm
+        return cx, cy_bottom, cw, ch
+
+    def new_document(self, width_px: int, height_px: int, name: str | None = None) -> Any:
+        self.canvas_w_px = int(width_px)
+        self.canvas_h_px = int(height_px)
+        self.doc = self.app.CreateDocument()
+        self.doc.Unit = CDR_UNIT_MILLIMETER
+        self.doc.ActivePage.SetSize(
+            self.canvas_w_px * self.px_to_mm,
+            self.canvas_h_px * self.px_to_mm,
+        )
+        if name:
+            try:
+                self.doc.ActivePage.Name = name
+            except Exception:
+                pass
+        return self.doc
+
+    def new_document_cm(self, width_cm: float, height_cm: float, name: str | None = None) -> Any:
+        w_mm = float(width_cm) * 10.0
+        h_mm = float(height_cm) * 10.0
+        self.canvas_w_px = max(16, round(w_mm / self.px_to_mm))
+        self.canvas_h_px = max(16, round(h_mm / self.px_to_mm))
+        self.doc = self.app.CreateDocument()
+        self.doc.Unit = CDR_UNIT_MILLIMETER
+        self.doc.ActivePage.SetSize(w_mm, h_mm)
+        if name:
+            try:
+                self.doc.ActivePage.Name = name
+            except Exception:
+                pass
+        return self.doc
+
+    def use_active_or_new(self, width_px: int = 1080, height_px: int = 1080) -> Any:
+        if self.app.Documents.Count > 0:
+            self.doc = self.app.ActiveDocument
+            self.doc.Unit = CDR_UNIT_MILLIMETER
+            self.canvas_w_px = max(16, round(float(self.doc.ActivePage.SizeWidth) / self.px_to_mm))
+            self.canvas_h_px = max(16, round(float(self.doc.ActivePage.SizeHeight) / self.px_to_mm))
+            return self.doc
+        return self.new_document(width_px, height_px)
+
+    def create_layer(self, name: str) -> Any:
+        layer = self.doc.ActivePage.CreateLayer(name)
+        layer.Activate()
+        return layer
+
+    def add_rect(
+        self,
+        x_px: float,
+        y_px: float,
+        w_px: float,
+        h_px: float,
+        *,
+        fill_hex: str | None = None,
+        stroke_hex: str | None = None,
+        stroke_mm: float = 0.0,
+        radius_pct: int = 0,
+        layer: Any | None = None,
+    ) -> Any:
+        target_layer = layer or self.doc.ActiveLayer
+        cx, cy, cw, ch = self._px_box_to_corel_mm(x_px, y_px, w_px, h_px)
+        r = max(0, min(100, int(radius_pct)))
+        shape = target_layer.CreateRectangle2(cx, cy, cw, ch, r, r, r, r)
+        if fill_hex:
+            shape.Fill.ApplyUniformFill(self._color(fill_hex))
+        else:
+            shape.Fill.ApplyNoFill()
+        if stroke_hex and stroke_mm > 0:
+            shape.Outline.SetProperties(stroke_mm, Color=self._color(stroke_hex))
+        else:
+            shape.Outline.SetNoOutline()
+        return shape
+
+    def add_text(
+        self,
+        x_px: float,
+        y_px: float,
+        text: str,
+        *,
+        font: str = "Arial",
+        size_pt: float = 28.0,
+        color_hex: str = "#111111",
+        bold: bool = False,
+        italic: bool = False,
+        align: str = "left",
+        box_h_px: float | None = None,
+        layer: Any | None = None,
+    ) -> Any:
+        target_layer = layer or self.doc.ActiveLayer
+        h_est = box_h_px if box_h_px is not None else (size_pt * 1.35)
+        cx, cy, _, _ = self._px_box_to_corel_mm(x_px, y_px, 100, h_est)
+        align_map = {"left": CDR_ALIGN_LEFT, "right": CDR_ALIGN_RIGHT, "center": CDR_ALIGN_CENTER}
+        shape = target_layer.CreateArtisticText(
+            cx,
+            cy,
+            str(text),
+            Font=font,
+            Size=float(size_pt),
+            Bold=1 if bold else 0,
+            Italic=1 if italic else 0,
+            Alignment=align_map.get(align, CDR_ALIGN_LEFT),
+        )
+        shape.Fill.ApplyUniformFill(self._color(color_hex))
+        shape.Outline.SetNoOutline()
+        return shape
+
+    def import_image(
+        self,
+        image_path: str | Path,
+        x_px: float,
+        y_px: float,
+        w_px: float,
+        h_px: float,
+        *,
+        rotation_deg: float = 0.0,
+        layer: Any | None = None,
+    ) -> Any:
+        target_layer = layer or self.doc.ActiveLayer
+        abs_path = str(Path(image_path).resolve())
+        opts = self.app.CreateStructImportOptions()
+        opts.MaintainLayers = True
+        try:
+            imp = target_layer.ImportEx(abs_path, 0, opts)
+            imp.Finish()
+        except Exception:
+            target_layer.Import(abs_path, 0, opts)
+        shape = None
+        try:
+            shape = self.doc.ActiveShape
+        except Exception:
+            pass
+        if shape is None and target_layer.Shapes.Count > 0:
+            shape = target_layer.Shapes.Item(1)
+        if shape is None:
+            return None
+        cx, cy, cw, ch = self._px_box_to_corel_mm(x_px, y_px, w_px, h_px)
+        shape.SetBoundingBox(cx, cy, cw, ch, False)
+        if abs(float(rotation_deg)) > 0.01:
+            shape.Rotate(-float(rotation_deg))
+        return shape
+
+    def save_cdr(self, path: str | Path) -> None:
+        self.doc.SaveAs(str(Path(path).resolve()))
+
+    def import_svg(
+        self,
+        svg_path: str | Path,
+        x_px: float,
+        y_px: float,
+        w_px: float,
+        h_px: float,
+        *,
+        ungroup: bool = False,
+        layer: Any | None = None,
+    ) -> Any:
+        """Import a vectorized SVG (e.g. from color_vector_tools.vectorize_layer_to_svg) as editable curves."""
+        shape = self.import_image(svg_path, x_px, y_px, w_px, h_px, layer=layer)
+        if shape is not None and ungroup:
+            try:
+                shape.UngroupEx()
+            except Exception:
+                try:
+                    shape.Ungroup()
+                except Exception:
+                    pass
+        return shape
+
+    def zoom_to_page(self) -> None:
+        try:
+            self.app.ActiveWindow.ActiveView.ToFitPage()
+        except Exception:
+            pass
+
+
+# ---------------------------------------------------------------------------
+# Antigravity Studio Orchestrator (Chat <-> Antigravity ConversationService)
+# ---------------------------------------------------------------------------
+
+
+def _call_antigravity_rpc(method: str, body: dict[str, Any], timeout: int = 15) -> dict[str, Any]:
+    ls_addr = os.environ.get("ANTIGRAVITY_LS_ADDRESS", "").strip()
+    csrf = os.environ.get("ANTIGRAVITY_CSRF_TOKEN", "").strip()
+    if not ls_addr or not csrf:
+        raise RuntimeError(
+            "La conexión local con Antigravity no está activa en este proceso "
+            "(inicia el servidor desde Antigravity para habilitar el envío directo)."
+        )
+    url = f"http://{ls_addr}/product.v1.ConversationService/{method}"
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(body).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Connect-Protocol-Version": "1",
+            "x-antigravity-csrf-token": csrf,
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        err_text = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"Antigravity API HTTP {exc.code}: {err_text[:200]}") from exc
+    except Exception as exc:
+        raise RuntimeError(f"No se pudo contactar a Antigravity local: {exc}") from exc
+
+
+def create_studio_request(
+    message: str,
+    *,
+    uploaded_files: list[tuple[str, bytes]],
+    destination: str = "coreldraw_new",  # "coreldraw_new" | "coreldraw_active" | "layers_png"
+    corel_version: str = "24",  # "24" (CorelDRAW 2022) | "27" (CorelDRAW 2026) | "auto"
+    size_preset: str = "auto",
+    vectorize_graphics: bool = True,
+) -> dict[str, Any]:
+    req_id = f"req_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
+    req_dir = COREL_STUDIO_DIR / req_id
+    input_dir = req_dir / "input"
+    output_dir = req_dir / "output"
+    input_dir.mkdir(parents=True, exist_ok=True)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    saved_inputs: list[dict[str, Any]] = []
+    for idx, (orig_name, raw_bytes) in enumerate(uploaded_files):
+        ext = Path(orig_name or "imagen.png").suffix.lower()
+        if ext not in {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}:
+            ext = ".png"
+        safe_fname = f"input_{idx + 1:02d}{ext}"
+        fpath = input_dir / safe_fname
+        fpath.write_bytes(raw_bytes)
+        saved_inputs.append(
+            {
+                "filename": safe_fname,
+                "originalName": orig_name or safe_fname,
+                "path": str(fpath),
+                "url": f"/api/corel-studio/requests/{req_id}/input/{safe_fname}",
+            }
+        )
+
+    dest_map = {
+        "coreldraw_new": f"Crear un documento NUEVO editable en CorelDRAW (corel_version='{corel_version}')",
+        "coreldraw_active": f"Trabajar sobre el documento ACTIVO abierto en CorelDRAW (corel_version='{corel_version}')",
+        "layers_png": "Exportar capas RGBA transparentes + manifest.json + preview.png en la carpeta output/",
+    }
+    dest_desc = dest_map.get(destination, dest_map["coreldraw_new"])
+
+    files_block = ""
+    if saved_inputs:
+        lines = [f"- `{item['path']}` ({item['originalName']})" for item in saved_inputs]
+        files_block = "\n\n**Imágenes adjuntas por el usuario (míralas primero con `read_file`):**\n" + "\n".join(lines)
+
+    toolbox_note = (
+        f"Lee `{GPU_TOOLBOX_DOC}` para usar las IAs locales en GPU con `{GPU_PYTHON_EXE}`"
+        if GPU_PYTHON_EXE.exists()
+        else "Usa las herramientas locales instaladas en el entorno virtual del proyecto"
+    )
+
+    vector_block = (
+        "\n\n**Vectorización para cambio de color en CorelDRAW (ACTIVADA):**\n"
+        "- Para capas gráficas/planas (logos, marcos, adornos, íconos, cintas planas o siluetas), "
+        "vectorízalas a SVG por colores con `D:\\programacionprueba\\edicionprueba\\venv\\Scripts\\python.exe -m backend.color_vector_tools vectorize <capa.png> <capa.svg> --max-colors 6` "
+        "(con `Set-Location D:\\programacionprueba\\edicionprueba`) e impórtalas con `CorelDesigner.import_svg(..., ungroup=True)` "
+        "para que el usuario pueda cambiar cada color en 1 clic directamente dentro de CorelDRAW."
+        if vectorize_graphics
+        else ""
+    )
+
+    prompt = (
+        "El usuario envió este pedido desde **Letreros Pro — Estudio IA + CorelDRAW**.\n\n"
+        f"**Pedido del usuario:**\n{message.strip()}\n\n"
+        f"**Destino elegido:** {dest_desc}\n"
+        f"**Tamaño / medidas físicas:** {size_preset}\n"
+        f"**Carpeta de salida para la web:** `{output_dir}`"
+        f"{vector_block}"
+        f"{files_block}\n\n"
+        "**Instrucciones de orquestación:**\n"
+        f"1. Si hay imágenes adjuntas, inspecciónalas primero con `read_file` para analizar composición, colores y textos.\n"
+        f"2. {toolbox_note} (`SAM 2.1`, `BiRefNet`, `LaMa`, `Depth V2`, `RapidOCR`) cuando necesites recortes con transparencia limpia, "
+        "quitar fondos o borrar texto/objetos del fondo, y verifica visualmente los recortes antes del armado final.\n"
+        "3. Para vectorizar gráficos/adornos a curvas editables por color en CorelDRAW (o si el usuario pide expresamente recolorear alguna capa en su mensaje), usa `D:\\programacionprueba\\edicionprueba\\backend\\color_vector_tools.py`.\n"
+        f"4. Si el destino es CorelDRAW, usa `CorelDesigner(corel_version='{corel_version}')` de `D:\\programacionprueba\\edicionprueba\\backend\\corel_studio.py` "
+        "ejecutando Python con `BypassSandbox: true` para armar el diseño en capas nativas (`import_svg` para vectores editables por color, `import_image` para capas fotográficas/texturizadas y `add_text` para texto artístico 100% editable).\n"
+        f"5. Al terminar, guarda en `{output_dir}`:\n"
+        "   - Un resumen claro en español en `result.txt` explicando las capas y vectores editables creados.\n"
+        "   - Los PNGs/SVGs generados y, si aplica, una vista previa `preview.png` para mostrarla en la web."
+    )
+
+    project_id = os.environ.get("ANTIGRAVITY_PROJECT_ID", "").strip()
+    title_clean = " ".join(message.strip().split())[:48] or "Nuevo pedido CorelDRAW"
+    rpc_body: dict[str, Any] = {
+        "title": f"Corel IA: {title_clean}",
+        "model": "pro",
+        "tags": ["letreros-pro", "coreldraw", "design-studio"],
+        "prompt": [{"text": prompt}],
+    }
+    if project_id:
+        rpc_body["projectId"] = project_id
+
+    data = _call_antigravity_rpc("CreateConversation", rpc_body)
+    conv = data.get("conversation", {})
+    conv_id = conv.get("id", "")
+    run_state = conv.get("state", {}).get("runState", "RUN_STATE_RUNNING")
+
+    record = {
+        "requestId": req_id,
+        "createdAt": time.time(),
+        "createdLabel": time.strftime("%H:%M:%S"),
+        "message": message.strip(),
+        "destination": destination,
+        "corelVersion": corel_version,
+        "sizePreset": size_preset,
+        "vectorizeGraphics": bool(vectorize_graphics),
+        "conversationId": conv_id,
+        "runState": run_state,
+        "summary": "",
+        "inputs": saved_inputs,
+        "outputDir": str(output_dir),
+    }
+    (req_dir / "request.json").write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
+    return hydrate_studio_request(req_dir)
+
+
+def hydrate_studio_request(req_dir: Path, refresh_live: bool = True) -> dict[str, Any]:
+    meta_path = req_dir / "request.json"
+    record = json.loads(meta_path.read_text(encoding="utf-8"))
+    req_id = record["requestId"]
+
+    if refresh_live and record.get("conversationId") and record.get("runState") != "RUN_STATE_IDLE":
+        try:
+            res = _call_antigravity_rpc("GetConversation", {"conversationId": record["conversationId"]}, timeout=6)
+            conv = res.get("conversation", res)
+            st = conv.get("state", {})
+            record["runState"] = st.get("runState", record.get("runState", "RUN_STATE_RUNNING"))
+            if st.get("summary"):
+                record["summary"] = st["summary"]
+            meta_path.write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
+
+    output_dir = req_dir / "output"
+    outputs: list[dict[str, Any]] = []
+    preview_url: str | None = None
+    result_text: str | None = None
+
+    if output_dir.exists():
+        rt = output_dir / "result.txt"
+        if rt.exists():
+            try:
+                result_text = rt.read_text(encoding="utf-8", errors="replace").strip()
+            except Exception:
+                pass
+
+        for p in sorted(output_dir.rglob("*")):
+            if not p.is_file() or p.name == "result.txt":
+                continue
+            rel = p.relative_to(output_dir).as_posix()
+            url = f"/api/corel-studio/requests/{req_id}/output/{rel}"
+            is_img = p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
+            if p.name.lower() == "preview.png":
+                preview_url = url
+            outputs.append(
+                {
+                    "name": rel,
+                    "isImage": is_img,
+                    "sizeKb": round(p.stat().st_size / 1024, 1),
+                    "url": url,
+                }
+            )
+
+    record["previewUrl"] = preview_url
+    record["resultText"] = result_text
+    record["outputs"] = outputs
+    record["hasZip"] = len(outputs) > 0
+    return record
+
+
+def list_studio_requests(limit: int = 30) -> list[dict[str, Any]]:
+    if not COREL_STUDIO_DIR.exists():
+        return []
+    dirs = sorted(
+        [d for d in COREL_STUDIO_DIR.iterdir() if d.is_dir() and (d / "request.json").exists()],
+        key=lambda d: d.stat().st_mtime,
+        reverse=True,
+    )[:limit]
+    items = [hydrate_studio_request(d, refresh_live=True) for d in dirs]
+    items.reverse()
+    return items
+
+
+def build_request_zip(req_id: str) -> bytes | None:
+    req_dir = COREL_STUDIO_DIR / req_id
+    out_dir = req_dir / "output"
+    if not out_dir.exists():
+        return None
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for p in sorted(out_dir.rglob("*")):
+            if p.is_file():
+                zf.write(p, arcname=p.relative_to(out_dir).as_posix())
+    return buf.getvalue()

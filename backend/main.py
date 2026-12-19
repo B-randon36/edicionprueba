@@ -5,8 +5,10 @@ preparación de imágenes (rembg, upscaling x2/x4, CMYK), Prompts Maestros con Q
 guardado de pedidos y analizador de referencias del taller.
 """
 
+import asyncio
 import base64
 import re
+import shutil
 import time
 from datetime import datetime
 from pathlib import Path
@@ -18,7 +20,14 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from backend.config import FRONTEND_DIR, PEDIDOS_DIR, CANVA_DIR, IA_GENERADAS_DIR, REFERENCIAS_DIR
+from backend.config import FRONTEND_DIR, PEDIDOS_DIR, CANVA_DIR, IA_GENERADAS_DIR, COREL_STUDIO_DIR, REFERENCIAS_DIR
+from backend.corel_studio import (
+    build_request_zip,
+    create_studio_request,
+    get_corel_studio_status,
+    hydrate_studio_request,
+    list_studio_requests,
+)
 from backend.database import (
     init_db,
     listar_estilos,
@@ -510,6 +519,124 @@ def api_canva_eliminar(job_id: str) -> Dict[str, Any]:
     if not eliminado:
         raise HTTPException(status_code=404, detail="Registro no encontrado.")
     return {"ok": True}
+
+
+# ----------------- Estudio IA + CorelDRAW (Orquestador Directo) -----------------
+
+_CORE_REQ_ID_RE = re.compile(r"^req_[A-Za-z0-9_]+$")
+
+
+def _safe_corel_req_dir(req_id: str) -> Path:
+    if not _CORE_REQ_ID_RE.match(req_id):
+        raise HTTPException(status_code=400, detail="ID de solicitud inválido.")
+    req_dir = (COREL_STUDIO_DIR / req_id).resolve()
+    if req_dir.parent != COREL_STUDIO_DIR.resolve() or not (req_dir / "request.json").exists():
+        raise HTTPException(status_code=404, detail="Solicitud no encontrada.")
+    return req_dir
+
+
+def _safe_corel_subpath(base_dir: Path, rel_path: str) -> Path:
+    target = (base_dir / rel_path).resolve()
+    try:
+        target.relative_to(base_dir.resolve())
+    except ValueError as exc:
+        raise HTTPException(status_code=403, detail="Ruta no permitida.") from exc
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="Archivo no encontrado.")
+    return target
+
+
+@app.get("/api/corel-studio/status")
+async def api_corel_studio_status() -> Dict[str, Any]:
+    return await asyncio.to_thread(get_corel_studio_status)
+
+
+@app.get("/api/corel-studio/requests")
+async def api_corel_studio_list(limit: int = 30) -> Dict[str, Any]:
+    items = await asyncio.to_thread(list_studio_requests, max(1, min(limit, 100)))
+    return {"ok": True, "requests": items}
+
+
+@app.get("/api/corel-studio/requests/{req_id}")
+async def api_corel_studio_get(req_id: str) -> Dict[str, Any]:
+    req_dir = _safe_corel_req_dir(req_id)
+    return await asyncio.to_thread(hydrate_studio_request, req_dir, True)
+
+
+@app.post("/api/corel-studio/requests")
+async def api_corel_studio_create(
+    message: str = Form(""),
+    destination: str = Form("coreldraw_new"),
+    corel_version: str = Form("24"),
+    size_preset: str = Form("auto"),
+    vectorize_graphics: bool = Form(True),
+    files: List[UploadFile] = File(default=[]),
+) -> Dict[str, Any]:
+    clean_msg = (message or "").strip()
+    uploaded: List[tuple[str, bytes]] = []
+    for f in files:
+        raw = await f.read()
+        if raw:
+            uploaded.append((f.filename or "imagen.png", raw))
+
+    if not clean_msg and not uploaded:
+        raise HTTPException(
+            status_code=400,
+            detail="Escribe una instrucción o adjunta al menos una imagen.",
+        )
+    if not clean_msg:
+        clean_msg = "Desglosa esta imagen por completo en capas limpias y editables en CorelDRAW."
+
+    valid_destinations = {"coreldraw_new", "coreldraw_active", "layers_png"}
+    dest = destination if destination in valid_destinations else "coreldraw_new"
+    cver = corel_version if corel_version in {"24", "27", "auto"} else "24"
+
+    try:
+        return await asyncio.to_thread(
+            create_studio_request,
+            clean_msg,
+            uploaded_files=uploaded,
+            destination=dest,
+            corel_version=cver,
+            size_preset=size_preset or "auto",
+            vectorize_graphics=vectorize_graphics,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.delete("/api/corel-studio/requests/{req_id}")
+async def api_corel_studio_delete(req_id: str) -> Dict[str, Any]:
+    req_dir = _safe_corel_req_dir(req_id)
+    await asyncio.to_thread(shutil.rmtree, req_dir, True)
+    return {"ok": True, "deleted": req_id}
+
+
+@app.get("/api/corel-studio/requests/{req_id}/input/{filename:path}")
+async def api_corel_studio_input(req_id: str, filename: str) -> FileResponse:
+    req_dir = _safe_corel_req_dir(req_id)
+    target = _safe_corel_subpath(req_dir / "input", filename)
+    return FileResponse(target)
+
+
+@app.get("/api/corel-studio/requests/{req_id}/output/{filename:path}")
+async def api_corel_studio_output(req_id: str, filename: str) -> FileResponse:
+    req_dir = _safe_corel_req_dir(req_id)
+    target = _safe_corel_subpath(req_dir / "output", filename)
+    return FileResponse(target)
+
+
+@app.get("/api/corel-studio/requests/{req_id}/download.zip")
+async def api_corel_studio_zip(req_id: str) -> Response:
+    _safe_corel_req_dir(req_id)
+    zip_bytes = await asyncio.to_thread(build_request_zip, req_id)
+    if not zip_bytes:
+        raise HTTPException(status_code=404, detail="Aún no hay archivos de salida para descargar.")
+    return Response(
+        content=zip_bytes,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{req_id}.zip"'},
+    )
 
 
 # ----------------- Archivos estáticos y Frontend -----------------

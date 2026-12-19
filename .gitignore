@@ -21,6 +21,9 @@ pedidos/canva/*
 !pedidos/ia_generadas/
 pedidos/ia_generadas/*
 !pedidos/ia_generadas/.gitkeep
+!pedidos/corel_studio/
+pedidos/corel_studio/*
+!pedidos/corel_studio/.gitkeep
 referencias/*
 !referencias/.gitkeep
 

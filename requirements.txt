@@ -11,3 +11,4 @@ httpx>=0.27.0
 vtracer>=1.0.0
 rapidocr-onnxruntime>=1.4.0
 pymupdf>=1.25.0
+pywin32>=308; sys_platform == "win32"

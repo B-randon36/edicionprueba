@@ -10,6 +10,7 @@ MODELS_DIR = BASE_DIR / "backend" / "models"
 PEDIDOS_DIR = BASE_DIR / "pedidos"
 CANVA_DIR = PEDIDOS_DIR / "canva"
 IA_GENERADAS_DIR = PEDIDOS_DIR / "ia_generadas"
+COREL_STUDIO_DIR = PEDIDOS_DIR / "corel_studio"
 REFERENCIAS_DIR = BASE_DIR / "referencias"
 DB_PATH = BASE_DIR / "taller_estilos.db"
 
@@ -17,6 +18,7 @@ MODELS_DIR.mkdir(parents=True, exist_ok=True)
 PEDIDOS_DIR.mkdir(parents=True, exist_ok=True)
 CANVA_DIR.mkdir(parents=True, exist_ok=True)
 IA_GENERADAS_DIR.mkdir(parents=True, exist_ok=True)
+COREL_STUDIO_DIR.mkdir(parents=True, exist_ok=True)
 REFERENCIAS_DIR.mkdir(parents=True, exist_ok=True)
 
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
