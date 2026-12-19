@@ -1,0 +1,311 @@
+"""
+Fast, zero-guesswork GPU AI helpers for Antigravity CorelDRAW orchestration.
+Run with: D:\\programacionprueba\\.venv\\Scripts\\python.exe
+
+Provides:
+- make_grid(image_path, out_path, step=100)
+- ocr_image(image_path) -> list[{text, box, score}]
+- inpaint_lama(image_path, out_path, boxes=..., mask_path=..., dilate_px=12)
+- segment_sam2(image_path, out_dir, objects_spec) -> manifest with RGBA cutouts + exact boxes
+- list_fonts(query="") -> installed Windows font names
+"""
+
+from __future__ import annotations
+
+import os
+
+os.environ.setdefault("HF_HOME", r"D:\programacionprueba\.cache\huggingface")
+os.environ.setdefault("HUGGINGFACE_HUB_CACHE", r"D:\programacionprueba\.cache\huggingface\hub")
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
+os.environ.setdefault("TORCH_HOME", r"D:\programacionprueba\.cache\torch")
+
+import argparse
+import json
+from pathlib import Path
+from typing import Any
+
+import cv2
+import numpy as np
+from PIL import Image, ImageDraw
+
+
+def make_grid(image_path: str | Path, out_path: str | Path, *, step: int = 100, max_side: int = 1400) -> dict[str, Any]:
+    im = Image.open(image_path).convert("RGB")
+    w, h = im.size
+    grid = im.copy()
+    draw = ImageDraw.Draw(grid)
+
+    for x in range(0, w, step):
+        major = x % (step * 2) == 0
+        draw.line([(x, 0), (x, h)], fill=(255, 255, 0) if major else (190, 190, 0), width=2 if major else 1)
+        if major:
+            draw.text((x + 4, 8), str(x), fill=(255, 255, 0))
+            draw.text((x + 4, max(8, h - 28)), str(x), fill=(255, 255, 0))
+    for y in range(0, h, step):
+        major = y % (step * 2) == 0
+        draw.line([(0, y), (w, y)], fill=(255, 255, 0) if major else (190, 190, 0), width=2 if major else 1)
+        if major:
+            draw.text((8, y + 4), str(y), fill=(255, 255, 0))
+            draw.text((max(8, w - 65), y + 4), str(y), fill=(255, 255, 0))
+
+    scale = min(1.0, max_side / float(max(w, h)))
+    if scale < 1.0:
+        grid = grid.resize((max(16, round(w * scale)), max(16, round(h * scale))), Image.Resampling.LANCZOS)
+
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    grid.save(out, quality=88)
+    return {"width": w, "height": h, "grid_path": str(out.resolve())}
+
+
+def ocr_image(image_path: str | Path, *, min_score: float = 0.45) -> list[dict[str, Any]]:
+    from rapidocr_onnxruntime import RapidOCR
+
+    im = Image.open(image_path).convert("RGB")
+    arr = np.array(im)
+    ocr = RapidOCR()
+    res, _ = ocr(arr)
+    items: list[dict[str, Any]] = []
+    for item in res or []:
+        poly, text, score = item[0], str(item[1] or "").strip(), float(item[2])
+        if not text or score < min_score:
+            continue
+        pts = np.array(poly, dtype=np.int32)
+        x1, y1 = int(np.min(pts[:, 0])), int(np.min(pts[:, 1]))
+        x2, y2 = int(np.max(pts[:, 0])), int(np.max(pts[:, 1]))
+        items.append({"text": text, "box": [x1, y1, x2, y2], "score": round(score, 3)})
+    return items
+
+
+def inpaint_lama(
+    image_path: str | Path,
+    out_path: str | Path,
+    *,
+    boxes: list[list[int]] | None = None,
+    mask_path: str | Path | None = None,
+    dilate_px: int = 12,
+    device: str | None = None,
+) -> dict[str, Any]:
+    """Erase text/objects using local GPU LaMa (`layerd.models.inpaint.build_inpaint('lama')`)."""
+    import torch
+    from layerd.models.inpaint import build_inpaint
+
+    dev = device or ("cuda" if torch.cuda.is_available() else "cpu")
+    im = Image.open(image_path).convert("RGB")
+    arr = np.array(im, dtype=np.uint8)
+    h, w = arr.shape[:2]
+
+    mask = np.zeros((h, w), dtype=np.uint8)
+    if mask_path:
+        m_im = Image.open(mask_path).convert("L").resize((w, h), Image.Resampling.NEAREST)
+        mask = np.maximum(mask, (np.array(m_im) > 127).astype(np.uint8) * 255)
+    for b in boxes or []:
+        x1, y1, x2, y2 = [int(round(v)) for v in b]
+        x1, y1 = max(0, x1), max(0, y1)
+        x2, y2 = min(w, x2), min(h, y2)
+        if x2 > x1 and y2 > y1:
+            mask[y1:y2, x1:x2] = 255
+
+    if dilate_px > 0 and np.any(mask > 0):
+        k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (dilate_px * 2 + 1, dilate_px * 2 + 1))
+        mask = cv2.dilate(mask, k, iterations=1)
+
+    if np.any(mask > 0):
+        lama = build_inpaint("lama", device=dev)
+        out_arr = lama.infer(arr, mask > 0)
+    else:
+        out_arr = arr
+
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(out_arr, mode="RGB").save(out, format="PNG")
+    return {"ok": True, "output": str(out.resolve()), "width": w, "height": h, "device": dev}
+
+
+def segment_sam2(
+    image_path: str | Path,
+    out_dir: str | Path,
+    objects_spec: list[dict[str, Any]],
+    *,
+    device: str | None = None,
+) -> dict[str, Any]:
+    """
+    Segment multiple objects cleanly in a single SAM 2.1 load (float32 on CUDA).
+    Each entry in `objects_spec`:
+      {
+        "id": "oso_miel",
+        "points": [[x, y], ...],      # optional positive/negative points in original image px
+        "labels": [1, 1, 0, ...],     # 1=foreground, 0=background
+        "box": [x1, y1, x2, y2],      # optional bounding box in original image px
+        "feather_px": 1               # optional alpha edge smoothing (default 1)
+      }
+    Saves tight RGBA PNG cutouts + union mask + manifest.json in `out_dir`.
+    """
+    import torch
+    from transformers import Sam2Model, Sam2Processor
+
+    dev = device or ("cuda" if torch.cuda.is_available() else "cpu")
+    im = Image.open(image_path).convert("RGB")
+    arr = np.array(im, dtype=np.uint8)
+    h, w = arr.shape[:2]
+
+    processor = Sam2Processor.from_pretrained("facebook/sam2.1-hiera-small", local_files_only=True)
+    model = Sam2Model.from_pretrained("facebook/sam2.1-hiera-small", local_files_only=True).to(dev, dtype=torch.float32)
+    model.eval()
+
+    out_path = Path(out_dir)
+    out_path.mkdir(parents=True, exist_ok=True)
+
+    # Pre-compute image embeddings once if supported, else run processor per object cleanly
+    union_mask = np.zeros((h, w), dtype=np.uint8)
+    cutouts: list[dict[str, Any]] = []
+
+    with torch.no_grad():
+        for idx, spec in enumerate(objects_spec):
+            oid = str(spec.get("id") or f"obj_{idx + 1:02d}")
+            pts = spec.get("points")
+            lbls = spec.get("labels")
+            box = spec.get("box")
+            feather = int(spec.get("feather_px", 1))
+
+            proc_kwargs: dict[str, Any] = {"images": im, "return_tensors": "pt"}
+            if pts:
+                if not lbls:
+                    lbls = [1] * len(pts)
+                proc_kwargs["input_points"] = [[[[float(p[0]), float(p[1])] for p in pts]]]
+                proc_kwargs["input_labels"] = [[[int(v) for v in lbls]]]
+            if box:
+                proc_kwargs["input_boxes"] = [[[float(box[0]), float(box[1]), float(box[2]), float(box[3])]]]
+
+            inputs = processor(**proc_kwargs).to(dev)
+            outputs = model(**inputs, multimask_output=True)
+            logits_post = processor.post_process_masks(
+                outputs.pred_masks.cpu(),
+                inputs["original_sizes"].cpu(),
+                binarize=False,
+            )[0][0]  # shape: (num_masks, H, W)
+            scores = outputs.iou_scores.cpu().numpy()[0, 0]
+            best_idx = int(np.argmax(scores))
+            logits = logits_post[best_idx].numpy()
+            mask_bin = (logits > 0.0).astype(np.uint8) * 255
+
+            if not np.any(mask_bin > 0):
+                cutouts.append({"id": oid, "empty": True})
+                continue
+
+            union_mask = np.maximum(union_mask, mask_bin)
+            # Smooth anti-aliased alpha directly from continuous logits
+            alpha = np.clip((logits + 0.6) / 2.2, 0.0, 1.0)
+            alpha = (alpha * 255.0).astype(np.uint8)
+            alpha[logits < -1.5] = 0
+            if feather > 0:
+                k = feather * 2 + 1
+                alpha = cv2.GaussianBlur(alpha, (k, k), 0.5)
+
+            ys, xs = np.where(alpha > 10)
+            x1, x2 = int(xs.min()), int(xs.max()) + 1
+            y1, y2 = int(ys.min()), int(ys.max()) + 1
+
+            crop_rgb = arr[y1:y2, x1:x2]
+            crop_a = alpha[y1:y2, x1:x2]
+            rgba = np.dstack([crop_rgb, crop_a])
+
+            png_file = out_path / f"{oid}.png"
+            Image.fromarray(rgba, mode="RGBA").save(png_file, format="PNG")
+            cutouts.append(
+                {
+                    "id": oid,
+                    "path": str(png_file.resolve()),
+                    "x": x1,
+                    "y": y1,
+                    "w": x2 - x1,
+                    "h": y2 - y1,
+                    "iou": round(float(scores[best_idx]), 3),
+                }
+            )
+
+    union_path = out_path / "_union_mask.png"
+    Image.fromarray(union_mask, mode="L").save(union_path, format="PNG")
+
+    manifest = {
+        "image_width": w,
+        "image_height": h,
+        "union_mask": str(union_path.resolve()),
+        "cutouts": cutouts,
+    }
+    (out_path / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    return manifest
+
+
+def list_fonts(query: str = "") -> list[str]:
+    import winreg
+
+    found: set[str] = set()
+    q = query.strip().lower()
+    for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        try:
+            with winreg.OpenKey(hive, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts") as key:
+                i = 0
+                while True:
+                    try:
+                        name, _, _ = winreg.EnumValue(key, i)
+                        clean = name.split(" (")[0].strip()
+                        if not q or q in clean.lower():
+                            found.add(clean)
+                        i += 1
+                    except OSError:
+                        break
+        except OSError:
+            pass
+    return sorted(found)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Fast GPU AI helpers for Antigravity CorelDRAW Studio.")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_g = sub.add_parser("grid")
+    p_g.add_argument("image")
+    p_g.add_argument("output")
+    p_g.add_argument("--step", type=int, default=100)
+
+    p_o = sub.add_parser("ocr")
+    p_o.add_argument("image")
+
+    p_l = sub.add_parser("lama")
+    p_l.add_argument("image")
+    p_l.add_argument("output")
+    p_l.add_argument("--boxes-json", default="")
+    p_l.add_argument("--mask", default="")
+    p_l.add_argument("--dilate", type=int, default=12)
+
+    p_s = sub.add_parser("sam2")
+    p_s.add_argument("image")
+    p_s.add_argument("out_dir")
+    p_s.add_argument("--spec-json", required=True)
+
+    p_f = sub.add_parser("fonts")
+    p_f.add_argument("--query", default="")
+
+    args = parser.parse_args()
+    if args.cmd == "grid":
+        print(json.dumps(make_grid(args.image, args.output, step=args.step), ensure_ascii=False))
+    elif args.cmd == "ocr":
+        print(json.dumps(ocr_image(args.image), ensure_ascii=False))
+    elif args.cmd == "lama":
+        boxes = json.loads(Path(args.boxes_json).read_text(encoding="utf-8-sig")) if args.boxes_json else None
+        print(
+            json.dumps(
+                inpaint_lama(args.image, args.output, boxes=boxes, mask_path=args.mask or None, dilate_px=args.dilate),
+                ensure_ascii=False,
+            )
+        )
+    elif args.cmd == "sam2":
+        spec = json.loads(Path(args.spec_json).read_text(encoding="utf-8-sig"))
+        print(json.dumps(segment_sam2(args.image, args.out_dir, spec), ensure_ascii=False))
+    elif args.cmd == "fonts":
+        print(json.dumps(list_fonts(args.query), ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

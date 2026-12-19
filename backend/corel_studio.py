@@ -506,16 +506,17 @@ def create_studio_request(
         f"**Carpeta de salida para la web:** `{output_dir}`"
         f"{vector_block}"
         f"{files_block}\n\n"
-        "**Instrucciones de orquestación:**\n"
-        f"1. Si hay imágenes adjuntas, inspecciónalas primero con `read_file` para analizar composición, colores y textos.\n"
-        f"2. {toolbox_note} (`SAM 2.1`, `BiRefNet`, `LaMa`, `Depth V2`, `RapidOCR`) cuando necesites recortes con transparencia limpia, "
-        "quitar fondos o borrar texto/objetos del fondo, y verifica visualmente los recortes antes del armado final.\n"
-        "3. Para vectorizar gráficos/adornos a curvas editables por color en CorelDRAW (o si el usuario pide expresamente recolorear alguna capa en su mensaje), usa `D:\\programacionprueba\\edicionprueba\\backend\\color_vector_tools.py`.\n"
+        "**Instrucciones de orquestación rápida (4–6 turnos máximo):**\n"
+        f"1. Lee `{GPU_TOOLBOX_DOC}` y las imágenes adjuntas con `read_file` en tu primer turno.\n"
+        f"2. NUNCA uses `python` a secas ni inspecciones código fuente de `layerd`/`sam2`. Usa directamente `{GPU_PYTHON_EXE}` "
+        "con `Set-Location D:\\programacionprueba\\edicionprueba` y el módulo listo `backend.ai_helpers` (`grid`, `ocr`, `lama`, `sam2`, `fonts`) "
+        "para obtener coordenadas, limpiar textos/fondo con LaMa en GPU y recortar objetos RGBA con SAM 2.1 en una sola corrida.\n"
+        "3. Para vectorizar gráficos/adornos planos a curvas editables por color en CorelDRAW, usa `D:\\programacionprueba\\edicionprueba\\venv\\Scripts\\python.exe -m backend.color_vector_tools vectorize`.\n"
         f"4. Si el destino es CorelDRAW, usa `CorelDesigner(corel_version='{corel_version}')` de `D:\\programacionprueba\\edicionprueba\\backend\\corel_studio.py` "
         "ejecutando Python con `BypassSandbox: true` para armar el diseño en capas nativas (`import_svg` para vectores editables por color, `import_image` para capas fotográficas/texturizadas y `add_text` para texto artístico 100% editable).\n"
-        f"5. Al terminar, guarda en `{output_dir}`:\n"
-        "   - Un resumen claro en español en `result.txt` explicando las capas y vectores editables creados.\n"
-        "   - Los PNGs/SVGs generados y, si aplica, una vista previa `preview.png` para mostrarla en la web."
+        f"5. OBLIGATORIO al terminar — guarda en `{output_dir}`:\n"
+        "   - `result.txt`: resumen claro en español con las capas y elementos creados (esto marca el pedido como completado en la web).\n"
+        "   - Los PNGs/SVGs generados y una vista previa `preview.png` para mostrarla en la web."
     )
 
     project_id = os.environ.get("ANTIGRAVITY_PROJECT_ID", "").strip()
@@ -553,22 +554,81 @@ def create_studio_request(
     return hydrate_studio_request(req_dir)
 
 
+def _inspect_transcript_progress(conv_id: str) -> dict[str, Any]:
+    """Read live progress from the Antigravity conversation transcript (never fails)."""
+    info: dict[str, Any] = {
+        "has_running_task": False,
+        "waiting_approval": False,
+        "recently_active": False,
+        "live_step": "",
+        "final_agent_text": "",
+        "agent_finished": False,
+    }
+    if not conv_id:
+        return info
+    brain_root = Path.home() / ".gemini" / "antigravity" / "brain"
+    tpath = brain_root / conv_id / ".system_generated" / "logs" / "transcript.jsonl"
+    if not tpath.exists():
+        return info
+    try:
+        mtime_age = time.time() - tpath.stat().st_mtime
+        info["recently_active"] = mtime_age < 90.0
+
+        lines = [ln for ln in tpath.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()]
+        running_tasks: set[str] = set()
+        last_tool_summary = ""
+        last_planner_content = ""
+        last_planner_had_tools = False
+        waiting = False
+
+        for ln in lines:
+            try:
+                obj = json.loads(ln)
+            except Exception:
+                continue
+            stype = obj.get("type", "")
+            status = obj.get("status", "")
+            content = str(obj.get("content") or "")
+
+            if status in ("WAITING", "PENDING", "AWAITING_APPROVAL"):
+                waiting = True
+            else:
+                waiting = False
+
+            if stype == "GENERIC" and status == "RUNNING":
+                m_idx = f"task-{obj.get('step_index')}"
+                running_tasks.add(m_idx)
+            elif stype == "SYSTEM_MESSAGE":
+                for tid in list(running_tasks):
+                    if f"/{tid}" in content and ("finished with result" in content or "was canceled" in content):
+                        running_tasks.discard(tid)
+            elif stype == "PLANNER_RESPONSE":
+                tcalls = obj.get("tool_calls") or []
+                last_planner_had_tools = len(tcalls) > 0
+                if tcalls:
+                    for tc in tcalls:
+                        args = tc.get("args") or {}
+                        tsum = str(args.get("toolSummary") or "").strip().strip('"')
+                        if tsum:
+                            last_tool_summary = tsum
+                if content.strip():
+                    last_planner_content = content.strip()
+
+        info["has_running_task"] = len(running_tasks) > 0
+        info["waiting_approval"] = waiting
+        info["live_step"] = last_tool_summary or (last_planner_content[:180] if last_planner_content else "")
+        if not running_tasks and not waiting and not last_planner_had_tools and last_planner_content:
+            info["agent_finished"] = True
+            info["final_agent_text"] = last_planner_content
+    except Exception:
+        pass
+    return info
+
+
 def hydrate_studio_request(req_dir: Path, refresh_live: bool = True) -> dict[str, Any]:
     meta_path = req_dir / "request.json"
     record = json.loads(meta_path.read_text(encoding="utf-8"))
     req_id = record["requestId"]
-
-    if refresh_live and record.get("conversationId") and record.get("runState") != "RUN_STATE_IDLE":
-        try:
-            res = _call_antigravity_rpc("GetConversation", {"conversationId": record["conversationId"]}, timeout=6)
-            conv = res.get("conversation", res)
-            st = conv.get("state", {})
-            record["runState"] = st.get("runState", record.get("runState", "RUN_STATE_RUNNING"))
-            if st.get("summary"):
-                record["summary"] = st["summary"]
-            meta_path.write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
-        except Exception:
-            pass
 
     output_dir = req_dir / "output"
     outputs: list[dict[str, Any]] = []
@@ -600,6 +660,42 @@ def hydrate_studio_request(req_dir: Path, refresh_live: bool = True) -> dict[str
                 }
             )
 
+    # Always refresh live state until output/result.txt exists (because Antigravity
+    # momentarily reports RUN_STATE_IDLE while waiting on background GPU tasks!)
+    if refresh_live and record.get("conversationId") and not result_text:
+        try:
+            res = _call_antigravity_rpc("GetConversation", {"conversationId": record["conversationId"]}, timeout=6)
+            conv = res.get("conversation", res)
+            st = conv.get("state", {})
+            record["runState"] = st.get("runState", record.get("runState", "RUN_STATE_RUNNING"))
+            if st.get("summary"):
+                record["summary"] = st["summary"]
+            meta_path.write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
+
+    prog = _inspect_transcript_progress(record.get("conversationId", ""))
+
+    # Compute accurate user-facing status
+    if result_text:
+        studio_status = "completed"
+    elif prog["waiting_approval"]:
+        studio_status = "waiting_approval"
+    elif (
+        record.get("runState") == "RUN_STATE_RUNNING"
+        or prog["has_running_task"]
+        or (prog["recently_active"] and not prog["agent_finished"])
+    ):
+        studio_status = "running"
+    elif prog["agent_finished"] or record.get("runState") == "RUN_STATE_IDLE":
+        studio_status = "completed"
+        if not result_text and prog["final_agent_text"]:
+            result_text = prog["final_agent_text"]
+    else:
+        studio_status = "running"
+
+    record["studioStatus"] = studio_status
+    record["liveStep"] = prog["live_step"]
     record["previewUrl"] = preview_url
     record["resultText"] = result_text
     record["outputs"] = outputs

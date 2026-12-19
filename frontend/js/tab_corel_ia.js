@@ -239,7 +239,18 @@
     el("corel-lightbox-img").src = "";
   }
 
+  function formatElapsed(createdAtSec) {
+    if (!createdAtSec) return "";
+    const diff = Math.max(0, Math.floor(Date.now() / 1000 - Number(createdAtSec)));
+    const mins = Math.floor(diff / 60);
+    const secs = diff % 60;
+    return mins > 0 ? `${mins}m ${String(secs).padStart(2, "0")}s` : `${secs}s`;
+  }
+
   function isRequestRunning(req) {
+    if (req.studioStatus) {
+      return req.studioStatus === "running" || req.studioStatus === "waiting_approval";
+    }
     const s = String(req.runState || "").toUpperCase();
     return s !== "RUN_STATE_IDLE" && s !== "RUN_STATE_COMPLETED" && s !== "RUN_STATE_FAILED";
   }
@@ -251,11 +262,13 @@
     const sig = JSON.stringify(
       state.requests.map((r) => [
         r.requestId,
+        r.studioStatus,
+        r.liveStep,
         r.runState,
         r.resultText,
-        r.summary,
         r.previewUrl,
         (r.outputs || []).length,
+        isRequestRunning(r) ? Math.floor(Date.now() / 5000) : 0,
       ])
     );
     if (sig === state.lastSig && !forceScroll) return;
@@ -318,10 +331,17 @@
             </div>`
           : "";
 
-        const statusBadge = running
+        const waitingApproval = req.studioStatus === "waiting_approval";
+        const elapsedTxt = running && req.createdAt ? ` · ${formatElapsed(req.createdAt)}` : "";
+        const statusBadge = waitingApproval
+          ? `<span class="inline-flex items-center gap-2 text-xs font-extrabold text-amber-700">
+               <span class="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse"></span>
+               <span>Esperando tu aprobación en Antigravity (CorelDRAW)${elapsedTxt}</span>
+             </span>`
+          : running
           ? `<span class="inline-flex items-center gap-2 text-xs font-extrabold text-blue-700">
                <span class="w-2.5 h-2.5 rounded-full bg-blue-600 animate-ping"></span>
-               <span>Antigravity trabajando (IAs / CorelDRAW)...</span>
+               <span>Antigravity trabajando (IAs / CorelDRAW)${elapsedTxt}</span>
              </span>`
           : `<span class="inline-flex items-center gap-1.5 text-xs font-extrabold text-emerald-700">
                <span>✓ Completado</span>
@@ -330,10 +350,13 @@
         let bodyText = "";
         if (req.resultText) {
           bodyText = `<p class="text-sm text-slate-800 whitespace-pre-wrap break-words">${escapeHtml(req.resultText)}</p>`;
-        } else if (req.summary) {
-          bodyText = `<p class="text-sm text-slate-800 whitespace-pre-wrap break-words">${escapeHtml(req.summary)}</p>`;
+        } else if (waitingApproval) {
+          bodyText = `<p class="text-xs text-amber-800 font-semibold">Abre Antigravity y aprueba la ejecución en CorelDRAW para que termine el armado.</p>`;
         } else if (running) {
-          bodyText = `<p class="text-xs text-slate-500">Inspeccionando imágenes, ejecutando recortes/limpieza en tu GPU y armando las capas...</p>`;
+          const stepNote = req.liveStep
+            ? `<div class="mt-1.5 px-2.5 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-[11px] font-bold text-blue-900">Paso actual: ${escapeHtml(req.liveStep)}</div>`
+            : "";
+          bodyText = `<p class="text-xs text-slate-500">Inspeccionando imágenes, ejecutando recortes/limpieza en tu GPU y armando las capas en CorelDRAW...</p>${stepNote}`;
         } else {
           bodyText = `<p class="text-xs text-slate-500">Tarea finalizada en Antigravity.</p>`;
         }
