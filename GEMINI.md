@@ -1,0 +1,12 @@
+---
+description: Estándar obligatorio de calidad para desglose en capas y armado en CorelDRAW en Letreros Pro.
+---
+
+# Reglas de Calidad — Desglose en Capas y CorelDRAW (Letreros Pro)
+
+1. **Fondo limpio obligatorio (cero manchas grises de LaMa ni objetos flotando):**
+   - **LaMa** solo se usa para borrar **textos**, elementos pequeños o fondos planos/repetitivos.
+   - Si se retira un sujeto u objeto grande (`needs_generative_bg: true` en `manifest.json`) sobre un fondo fotográfico o ilustrado complejo, **ES OBLIGATORIO** reconstruir el fondo limpio con el subagente `image-generator` y fusionarlo con `D:\programacionprueba\.venv\Scripts\python.exe -m backend.ai_helpers blend-bg _clean_notext.png <fondo_gen.png> _union_mask.png 01_fondo_limpio.png` (o usar el fondo generado completo redimensionado a `W×H` si queda aún más uniforme).
+   - **Siempre** inspecciona `01_fondo_limpio.png` con `read_file` antes de importarlo a CorelDRAW. **Prohibido** entregar fondos borrosos, con siluetas grises o con accesorios del sujeto flotando (ej. frascos/objetos).
+2. **Entorno GPU:** usa `D:\programacionprueba\.venv\Scripts\python.exe` con `backend.ai_helpers` (`grid`, `ocr`, `pipeline`, `blend-bg`) y nunca `python` a secas.
+3. **CorelDRAW:** usa `CorelDesigner` de `backend/corel_studio.py` con `BypassSandbox: true`, respetando `corel_version` (`24` = CorelDRAW 2022, `27` = CorelDRAW 2026) y guardando siempre `output/result.txt` y `output/preview.png`.

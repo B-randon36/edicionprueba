@@ -501,25 +501,36 @@ def create_studio_request(
 
     is_fast = speed_mode != "precise"
     model_tier = "flash" if is_fast else "pro"
+    bg_quality_rule = (
+        "**REGLA OBLIGATORIA DE CALIDAD DEL FONDO (CERO MANCHAS GRISES DE LAMA):**\n"
+        "- Después de ejecutar `backend.ai_helpers pipeline`, **SIEMPRE revisa `manifest.json` (`needs_generative_bg`) e inspecciona `01_fondo_limpio.png` con `read_file`**.\n"
+        "- **PROHIBIDO** llevar a CorelDRAW un fondo borroso, con manchas grises de LaMa o con restos/accesorios flotando del sujeto recortado.\n"
+        "- Si `needs_generative_bg` es `true` O si `01_fondo_limpio.png` tiene cualquier mancha/borrosidad/silueta:\n"
+        "  1. Invoca al subagente `image-generator` (`TypeName=\"image-generator\"`, `Role=\"Background Reconstructor\"`) pasándole `_clean_notext.png` (o la imagen original) para generar el **fondo limpio 100% fotorrealista** eliminando por completo los sujetos recortados y TODOS los textos, continuando de forma natural el escenario exacto detrás (bosque, tronco, luces, cielo, textura, etc.) con el mismo encuadre e iluminación.\n"
+        f"  2. Fusiona ese fondo limpio en el hueco exacto con: `{GPU_PYTHON_EXE} -m backend.ai_helpers blend-bg \"{output_dir}\\_clean_notext.png\" \"<ruta_fondo_generado>\" \"{output_dir}\\_union_mask.png\" \"{output_dir}\\01_fondo_limpio.png\"` (si el fondo generado completo se ve aún más limpio y alineado, redimensiónalo a `W×H` y guárdalo como `01_fondo_limpio.png`).\n"
+        "  3. Vuelve a verificar `01_fondo_limpio.png` con `read_file` para confirmar que quedó impecable antes de armar CorelDRAW.\n\n"
+    )
     speed_rules = (
-        "**MODO RÁPIDO OBLIGATORIO (PRESUPUESTO ESTRICTO: MÁXIMO 4 TURNOS · ~1–2 MINUTOS):**\n"
+        "**MODO RÁPIDO OBLIGATORIO (PRESUPUESTO ESTRICTO: MÁXIMO 5 TURNOS · ~1–2 MINUTOS):**\n"
         "- PROHIBIDO inspeccionar código fuente de librerías, listar 100 fuentes de Windows o generar tiras comparativas de fuentes.\n"
         "- PROHIBIDO recortar hojitas, puntitos o adornos minúsculos: separa SOLO las **3 a 6 capas principales realmente útiles** (fondo limpio + sujeto/elementos clave + textos editables).\n"
-        "- PROHIBIDO hacer múltiples rondas de refinamiento o múltiples procesos de Python GPU: usa **1 SOLO comando `backend.ai_helpers pipeline`** para correr LaMa + SAM 2.1 + fondo limpio en un único arranque de PyTorch (~15–25s).\n"
+        "- Usa **1 SOLO comando `backend.ai_helpers pipeline`** para correr LaMa + SAM 2.1 + `_union_mask.png` en un único arranque de PyTorch (~15–25s).\n"
         "- Usa tipografías estándar instaladas en Windows según el estilo (ej. `Palatino Linotype` / `Georgia` / `Garamond` para serif, `Montserrat` / `Arial Black` / `Impact` para sans/comercial).\n\n"
-        "**FLUJO EXACTO EN 3–4 TURNOS:**\n"
-        f"1. **TURNO 1 (en paralelo):** `read_file` de la imagen adjunta + 1 comando sin PyTorch: `Set-Location D:\\programacionprueba\\edicionprueba; {GPU_PYTHON_EXE} -m backend.ai_helpers grid <img_in> <out_dir>\\_grid.jpg; {GPU_PYTHON_EXE} -m backend.ai_helpers ocr <img_in>`.\n"
-        f"2. **TURNO 2 (1 solo proceso GPU):** Mira `_grid.jpg` con `read_file` si hace falta, escribe `<out_dir>\\_plan.json` (`text_boxes` + máximo 3–5 `objects` principales) y ejecuta `{GPU_PYTHON_EXE} -m backend.ai_helpers pipeline <img_in> \"{output_dir}\" --plan-json \"<out_dir>\\_plan.json\"` (y si hay logos/adornos planos, vectorízalos en el mismo paso con `color_vector_tools vectorize`).\n"
-        f"3. **TURNO 3 (CorelDRAW + cierre en 1 solo script con `BypassSandbox: true`):** Ejecuta 1 script Python usando `CorelDesigner(corel_version='{corel_version}')` de `D:\\programacionprueba\\edicionprueba\\backend\\corel_studio.py` que importe `01_fondo_limpio.png`, las capas de `manifest.json` (`import_image` / `import_svg`), cree todos los textos artísticos editables (`add_text`), guarde `preview.png` y escriba `result.txt` en `{output_dir}`.\n"
-        "4. Detente inmediatamente al terminar (borra `_grid.jpg`, `_plan.json`, `_clean_notext.png` si no hacen falta)."
+        + bg_quality_rule
+        + "**FLUJO EXACTO:**\n"
+        f"1. **TURNO 1 (en paralelo):** `read_file` de la imagen adjunta + 1 comando sin PyTorch: `Set-Location D:\\programacionprueba\\edicionprueba; {GPU_PYTHON_EXE} -m backend.ai_helpers grid <img_in> \"{output_dir}\\_grid.jpg\"; {GPU_PYTHON_EXE} -m backend.ai_helpers ocr <img_in>`.\n"
+        f"2. **TURNO 2 (1 solo proceso GPU):** Mira `_grid.jpg` con `read_file`, escribe `_plan.json` (`text_boxes` + máximo 3–5 `objects` principales) y ejecuta `{GPU_PYTHON_EXE} -m backend.ai_helpers pipeline <img_in> \"{output_dir}\" --plan-json \"{output_dir}\\_plan.json\"`.\n"
+        "3. **TURNO 3 (Control de calidad del fondo):** Revisa `01_fondo_limpio.png` con `read_file`. Si `needs_generative_bg` es `true` o ves cualquier mancha borrosa, lanza `image-generator` y luego `blend-bg` para dejar `01_fondo_limpio.png` fotorrealista y limpio.\n"
+        f"4. **TURNO FINAL (CorelDRAW + cierre en 1 solo script con `BypassSandbox: true`):** Ejecuta 1 script Python usando `CorelDesigner(corel_version='{corel_version}')` de `D:\\programacionprueba\\edicionprueba\\backend\\corel_studio.py` que importe `01_fondo_limpio.png` limpio, las capas de `manifest.json` (`import_image` / `import_svg`), cree todos los textos artísticos editables (`add_text`), guarde `preview.png`, borre temporales (`_grid.jpg`, `_plan.json`, `_clean_notext.png`, `_union_mask.png`) y escriba `result.txt` en `{output_dir}`."
         if is_fast
         else (
             "**Instrucciones de orquestación (Modo Máxima Precisión):**\n"
-            f"1. Lee `{GPU_TOOLBOX_DOC}` y las imágenes adjuntas con `read_file` en tu primer turno.\n"
-            f"2. NUNCA uses `python` a secas ni inspecciones código fuente de `layerd`/`sam2`. Usa `{GPU_PYTHON_EXE}` con `Set-Location D:\\programacionprueba\\edicionprueba` y `backend.ai_helpers` (`grid`, `ocr`, `pipeline`) para ejecutar LaMa + SAM 2.1 + fondo limpio en 1 solo proceso GPU.\n"
+            + bg_quality_rule
+            + f"1. Lee `{GPU_TOOLBOX_DOC}` y las imágenes adjuntas con `read_file` en tu primer turno.\n"
+            f"2. NUNCA uses `python` a secas ni inspecciones código fuente de `layerd`/`sam2`. Usa `{GPU_PYTHON_EXE}` con `Set-Location D:\\programacionprueba\\edicionprueba` y `backend.ai_helpers` (`grid`, `ocr`, `pipeline`, `blend-bg`).\n"
             "3. Para vectorizar gráficos/adornos planos a curvas editables por color en CorelDRAW, usa `D:\\programacionprueba\\edicionprueba\\venv\\Scripts\\python.exe -m backend.color_vector_tools vectorize`.\n"
             f"4. Si el destino es CorelDRAW, usa `CorelDesigner(corel_version='{corel_version}')` de `D:\\programacionprueba\\edicionprueba\\backend\\corel_studio.py` con `BypassSandbox: true`.\n"
-            f"5. OBLIGATORIO al terminar — guarda en `{output_dir}`: `result.txt`, `preview.png` y las capas generadas."
+            f"5. OBLIGATORIO al terminar — guarda en `{output_dir}`: `result.txt`, `preview.png` y las capas generadas (borrando archivos temporales `_grid.jpg`, `_plan.json`, `_clean_notext.png`, `_union_mask.png`)."
         )
     )
 

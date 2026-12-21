@@ -29,6 +29,34 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 
+def _fill_mask_holes(mask_u8: np.ndarray) -> np.ndarray:
+    """Fill all interior holes of binary foreground mask so held items/logos aren't left floating."""
+    binary = (mask_u8 > 127).astype(np.uint8) * 255
+    contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    filled = np.zeros_like(binary)
+    if contours:
+        cv2.drawContours(filled, contours, -1, 255, thickness=cv2.FILLED)
+    return filled
+
+
+def _analyze_mask_hole(mask_u8: np.ndarray) -> dict[str, Any]:
+    """Measure hole area and maximum inscribed diameter to detect when LaMa would blur."""
+    h, w = mask_u8.shape[:2]
+    binary = (mask_u8 > 127).astype(np.uint8)
+    area_pct = round(100.0 * float(binary.sum()) / float(max(1, h * w)), 2)
+    dist = cv2.distanceTransform(binary, cv2.DIST_L2, 5)
+    max_radius = float(dist.max()) if dist.size else 0.0
+    max_diameter = round(max_radius * 2.0, 1)
+    min_dim = float(min(h, w))
+    # LaMa blurs wide holes (> ~140 px or > 11% of min side) or large coverage (>= 6%)
+    needs_gen = (max_diameter >= 140.0) or (max_diameter / max(1.0, min_dim) >= 0.11) or (area_pct >= 6.0)
+    return {
+        "hole_area_pct": area_pct,
+        "max_hole_diameter_px": max_diameter,
+        "needs_generative_bg": bool(needs_gen),
+    }
+
+
 def make_grid(image_path: str | Path, out_path: str | Path, *, step: int = 100, max_side: int = 1400) -> dict[str, Any]:
     im = Image.open(image_path).convert("RGB")
     w, h = im.size
@@ -193,11 +221,14 @@ def segment_sam2(
                 cutouts.append({"id": oid, "empty": True})
                 continue
 
-            union_mask = np.maximum(union_mask, mask_bin)
-            # Smooth anti-aliased alpha directly from continuous logits
+            mask_filled = _fill_mask_holes(mask_bin) if spec.get("fill_holes", True) else mask_bin
+            union_mask = np.maximum(union_mask, mask_filled)
+            # Smooth anti-aliased alpha directly from continuous logits + filled interior holes
             alpha = np.clip((logits + 0.6) / 2.2, 0.0, 1.0)
             alpha = (alpha * 255.0).astype(np.uint8)
             alpha[logits < -1.5] = 0
+            if spec.get("fill_holes", True):
+                alpha = np.maximum(alpha, mask_filled)
             if feather > 0:
                 k = feather * 2 + 1
                 alpha = cv2.GaussianBlur(alpha, (k, k), 0.5)
@@ -338,10 +369,13 @@ def run_pipeline(
                     cutouts.append({"id": oid, "empty": True})
                     continue
 
-                union_mask = np.maximum(union_mask, mask_bin)
+                mask_filled = _fill_mask_holes(mask_bin) if spec.get("fill_holes", True) else mask_bin
+                union_mask = np.maximum(union_mask, mask_filled)
                 alpha = np.clip((logits + 0.6) / 2.2, 0.0, 1.0)
                 alpha = (alpha * 255.0).astype(np.uint8)
                 alpha[logits < -1.5] = 0
+                if spec.get("fill_holes", True):
+                    alpha = np.maximum(alpha, mask_filled)
                 if feather > 0:
                     k = feather * 2 + 1
                     alpha = cv2.GaussianBlur(alpha, (k, k), 0.5)
@@ -365,6 +399,12 @@ def run_pipeline(
                     }
                 )
 
+    # Always fill interior holes in union_mask so nothing (like a held jar/logo) is left floating!
+    union_mask = _fill_mask_holes(union_mask)
+    union_path = out_path / "_union_mask.png"
+    Image.fromarray(union_mask, mode="L").save(union_path, format="PNG")
+    hole_stats = _analyze_mask_hole(union_mask)
+
     # Step 3: Clean background behind cut objects using same LaMa instance
     bg_arr = work_arr
     if clean_bg and np.any(union_mask > 0):
@@ -382,10 +422,97 @@ def run_pipeline(
         "image_height": h,
         "background_path": str(bg_path.resolve()),
         "clean_notext_path": str(clean_notext_path.resolve()),
+        "union_mask_path": str(union_path.resolve()),
+        **hole_stats,
         "cutouts": cutouts,
     }
     (out_path / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
     return manifest
+
+
+def blend_clean_bg(
+    base_notext_path: str | Path,
+    generated_bg_path: str | Path,
+    union_mask_path: str | Path,
+    out_path: str | Path,
+    *,
+    dilate_px: int = 20,
+    feather_px: int = 30,
+    color_match: bool = True,
+) -> dict[str, Any]:
+    """
+    Seamlessly fuse a generative clean background (`image-generator` / Nano Banana) into the
+    exact object holes (`union_mask_path`) of `base_notext_path`:
+      - Outside the mask: 100% pixel-exact original background (zero alignment shift with cutouts).
+      - Inside the mask: photorealistic generative reconstruction (zero LaMa grey blur, zero ghosts).
+      - Boundary ring Lab color/luminance matching ensures invisible transitions.
+    """
+    base_im = Image.open(base_notext_path).convert("RGB")
+    w, h = base_im.size
+    gen_im = Image.open(generated_bg_path).convert("RGB").resize((w, h), Image.Resampling.LANCZOS)
+    mask_im = Image.open(union_mask_path).convert("L").resize((w, h), Image.Resampling.NEAREST)
+
+    base_arr = np.array(base_im, dtype=np.uint8)
+    gen_arr = np.array(gen_im, dtype=np.uint8)
+    mask_bin = _fill_mask_holes(np.array(mask_im, dtype=np.uint8))
+
+    if not np.any(mask_bin > 0):
+        out = Path(out_path)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        base_im.save(out, format="PNG")
+        return {"ok": True, "output": str(out.resolve()), "blended": False}
+
+    # Dilate mask to swallow any dark halo / edge shadow from the removed subject
+    if dilate_px > 0:
+        kd = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (dilate_px * 2 + 1, dilate_px * 2 + 1))
+        mask_dil = cv2.dilate(mask_bin, kd, iterations=1)
+    else:
+        mask_dil = mask_bin.copy()
+
+    # Optional Lab color/exposure matching on a ring just outside the hole
+    gen_matched = gen_arr.astype(np.float32)
+    if color_match:
+        ring_outer = cv2.dilate(
+            mask_dil, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (91, 91)), iterations=1
+        )
+        ring = (ring_outer > 127) & (mask_dil <= 127)
+        if int(ring.sum()) > 200:
+            base_lab = cv2.cvtColor(base_arr, cv2.COLOR_RGB2LAB).astype(np.float32)
+            gen_lab = cv2.cvtColor(gen_arr, cv2.COLOR_RGB2LAB).astype(np.float32)
+            for ch in range(3):
+                b_vals = base_lab[:, :, ch][ring]
+                g_vals = gen_lab[:, :, ch][ring]
+                b_mean, b_std = float(b_vals.mean()), float(b_vals.std()) + 1e-4
+                g_mean, g_std = float(g_vals.mean()), float(g_vals.std()) + 1e-4
+                scale = float(np.clip(b_std / g_std, 0.72, 1.35))
+                gen_lab[:, :, ch] = np.clip((gen_lab[:, :, ch] - g_mean) * scale + b_mean, 0.0, 255.0)
+            gen_matched = cv2.cvtColor(gen_lab.astype(np.uint8), cv2.COLOR_LAB2RGB).astype(np.float32)
+
+    # Smooth feathered transition mask (1.0 inside hole, smooth ramp outward)
+    if feather_px > 0:
+        kf = feather_px * 2 + 1
+        alpha_f = cv2.GaussianBlur(mask_dil.astype(np.float32) / 255.0, (kf, kf), 0)
+        # Keep core of the original mask strictly 1.0 so zero ghost pixels ever bleed through
+        core = (mask_bin > 127).astype(np.float32)
+        alpha_f = np.maximum(alpha_f, core)
+        alpha_f = np.clip(alpha_f, 0.0, 1.0)[:, :, None]
+    else:
+        alpha_f = (mask_dil > 127).astype(np.float32)[:, :, None]
+
+    blended = base_arr.astype(np.float32) * (1.0 - alpha_f) + gen_matched * alpha_f
+    out_arr = np.clip(blended, 0, 255).astype(np.uint8)
+
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(out_arr, mode="RGB").save(out, format="PNG")
+    return {
+        "ok": True,
+        "output": str(out.resolve()),
+        "width": w,
+        "height": h,
+        "blended": True,
+        **_analyze_mask_hole(mask_bin),
+    }
 
 
 def list_fonts(query: str = "") -> list[str]:
@@ -440,6 +567,15 @@ def main() -> None:
     p_p.add_argument("out_dir")
     p_p.add_argument("--plan-json", required=True)
 
+    p_b = sub.add_parser("blend-bg")
+    p_b.add_argument("base_notext")
+    p_b.add_argument("generated_bg")
+    p_b.add_argument("union_mask")
+    p_b.add_argument("output")
+    p_b.add_argument("--dilate", type=int, default=20)
+    p_b.add_argument("--feather", type=int, default=30)
+    p_b.add_argument("--no-color-match", action="store_true")
+
     p_f = sub.add_parser("fonts")
     p_f.add_argument("--query", default="")
 
@@ -462,6 +598,21 @@ def main() -> None:
     elif args.cmd == "pipeline":
         plan = json.loads(Path(args.plan_json).read_text(encoding="utf-8-sig"))
         print(json.dumps(run_pipeline(args.image, args.out_dir, plan), ensure_ascii=False))
+    elif args.cmd == "blend-bg":
+        print(
+            json.dumps(
+                blend_clean_bg(
+                    args.base_notext,
+                    args.generated_bg,
+                    args.union_mask,
+                    args.output,
+                    dilate_px=args.dilate,
+                    feather_px=args.feather,
+                    color_match=not args.no_color_match,
+                ),
+                ensure_ascii=False,
+            )
+        )
     elif args.cmd == "fonts":
         print(json.dumps(list_fonts(args.query), ensure_ascii=False))
 
