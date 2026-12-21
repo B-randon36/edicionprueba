@@ -57,6 +57,216 @@ def _analyze_mask_hole(mask_u8: np.ndarray) -> dict[str, Any]:
     }
 
 
+def _guided_filter_rgb(guide_rgb_f: np.ndarray, src_f: np.ndarray, radius: int = 3, eps: float = 2e-4) -> np.ndarray:
+    """
+    Fast O(N) 3-channel RGB color Guided Filter (He et al.) in pure OpenCV + NumPy.
+    Preserves chromatic edges even when grayscale luminance is similar (e.g., cream box vs yellow banner,
+    black product vs dark purple backdrop, glass vs cyan glow).
+    """
+    ksize = (radius * 2 + 1, radius * 2 + 1)
+    I_r, I_g, I_b = guide_rgb_f[:, :, 0], guide_rgb_f[:, :, 1], guide_rgb_f[:, :, 2]
+
+    mean_Ir = cv2.boxFilter(I_r, cv2.CV_32F, ksize)
+    mean_Ig = cv2.boxFilter(I_g, cv2.CV_32F, ksize)
+    mean_Ib = cv2.boxFilter(I_b, cv2.CV_32F, ksize)
+    mean_p = cv2.boxFilter(src_f, cv2.CV_32F, ksize)
+
+    cov_Irp = cv2.boxFilter(I_r * src_f, cv2.CV_32F, ksize) - mean_Ir * mean_p
+    cov_Igp = cv2.boxFilter(I_g * src_f, cv2.CV_32F, ksize) - mean_Ig * mean_p
+    cov_Ibp = cv2.boxFilter(I_b * src_f, cv2.CV_32F, ksize) - mean_Ib * mean_p
+
+    # Symmetric 3x3 covariance matrix Sigma + eps*I
+    var_rr = cv2.boxFilter(I_r * I_r, cv2.CV_32F, ksize) - mean_Ir * mean_Ir + eps
+    var_rg = cv2.boxFilter(I_r * I_g, cv2.CV_32F, ksize) - mean_Ir * mean_Ig
+    var_rb = cv2.boxFilter(I_r * I_b, cv2.CV_32F, ksize) - mean_Ir * mean_Ib
+    var_gg = cv2.boxFilter(I_g * I_g, cv2.CV_32F, ksize) - mean_Ig * mean_Ig + eps
+    var_gb = cv2.boxFilter(I_g * I_b, cv2.CV_32F, ksize) - mean_Ig * mean_Ib
+    var_bb = cv2.boxFilter(I_b * I_b, cv2.CV_32F, ksize) - mean_Ib * mean_Ib + eps
+
+    # Analytical inverse of 3x3 symmetric positive-definite matrix
+    c_rr = var_gg * var_bb - var_gb * var_gb
+    c_rg = var_rb * var_gb - var_rg * var_bb
+    c_rb = var_rg * var_gb - var_rb * var_gg
+    c_gg = var_rr * var_bb - var_rb * var_rb
+    c_gb = var_rg * var_rb - var_rr * var_gb
+    c_bb = var_rr * var_gg - var_rg * var_rg
+
+    det = var_rr * c_rr + var_rg * c_rg + var_rb * c_rb
+    inv_det = 1.0 / np.maximum(det, 1e-12)
+
+    a_r = (c_rr * cov_Irp + c_rg * cov_Igp + c_rb * cov_Ibp) * inv_det
+    a_g = (c_rg * cov_Irp + c_gg * cov_Igp + c_gb * cov_Ibp) * inv_det
+    a_b = (c_rb * cov_Irp + c_gb * cov_Igp + c_bb * cov_Ibp) * inv_det
+    b = mean_p - a_r * mean_Ir - a_g * mean_Ig - a_b * mean_Ib
+
+    mean_ar = cv2.boxFilter(a_r, cv2.CV_32F, ksize)
+    mean_ag = cv2.boxFilter(a_g, cv2.CV_32F, ksize)
+    mean_ab = cv2.boxFilter(a_b, cv2.CV_32F, ksize)
+    mean_b = cv2.boxFilter(b, cv2.CV_32F, ksize)
+
+    return np.clip(mean_ar * I_r + mean_ag * I_g + mean_ab * I_b + mean_b, 0.0, 1.0)
+
+
+def refine_cutout_rgba(
+    crop_rgb: np.ndarray,
+    alpha_u8: np.ndarray,
+    *,
+    remove_small_islands: bool = True,
+    guided_radius: int = 3,
+    erode_halo_px: int = 1,
+    decontaminate: bool = True,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Production-grade edge cleanup for RGBA cutouts:
+      1. Remove tiny stray disconnected background specks around the object.
+      2. Snap soft mask boundaries to exact high-res RGB color edges via 3-channel RGB Guided Filter
+         inside a tight boundary band (zero foggy halo even on black-on-dark-purple!).
+      3. Trim ~1px outer background-color fringe while keeping crisp 1-2px antialiased edges.
+      4. Foreground color decontamination: replace background-bleed RGB on semi-transparent
+         border pixels with nearest solid interior foreground color (zero cyan/yellow/white fringe!).
+    """
+    a = alpha_u8.copy()
+
+    # 1. Remove stray disconnected islands (< 1.5% of largest component)
+    if remove_small_islands:
+        num, lbl, stats, _ = cv2.connectedComponentsWithStats((a > 40).astype(np.uint8), connectivity=8)
+        if num > 2:
+            areas = stats[1:, cv2.CC_STAT_AREA]
+            max_area = int(areas.max()) if len(areas) else 0
+            min_keep = max(120, int(max_area * 0.015))
+            keep = np.zeros_like(a)
+            for i in range(1, num):
+                if stats[i, cv2.CC_STAT_AREA] >= min_keep:
+                    keep[lbl == i] = 255
+            keep_dil = cv2.dilate(keep, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)), iterations=1)
+            a = np.where(keep_dil > 0, a, 0).astype(np.uint8)
+
+    # 2. 3-channel RGB color Guided Filter ONLY on a tight boundary band (no foggy spread!)
+    if guided_radius > 0 and min(a.shape[:2]) > 24:
+        guide_rgb = crop_rgb.astype(np.float32) / 255.0
+        src_f = a.astype(np.float32) / 255.0
+        guided = _guided_filter_rgb(guide_rgb, src_f, radius=guided_radius, eps=2e-4)
+        band_sz = max(7, guided_radius * 2 + 3)
+        k_band = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (band_sz, band_sz))
+        bin_m = (a > 127).astype(np.uint8) * 255
+        dil = cv2.dilate(bin_m, k_band, iterations=1)
+        ero = cv2.erode(bin_m, k_band, iterations=1)
+        band = (dil > 0) & (ero == 0)
+        refined_f = np.where(band, guided, src_f)
+        # Crisp contrast S-curve: snaps outer haze to 0 and interior to 1 while keeping clean 1-2px AA
+        refined_f = np.clip((refined_f - 0.28) / 0.48, 0.0, 1.0)
+        a = (refined_f * 255.0).astype(np.uint8)
+
+    # 3. Trim 1px outer background-bleed fringe using gentle cross erosion + subtle 1px AA
+    if erode_halo_px > 0 and min(a.shape[:2]) > 16:
+        ke = cv2.getStructuringElement(cv2.MORPH_CROSS, (erode_halo_px * 2 + 1, erode_halo_px * 2 + 1))
+        a_ero = cv2.erode(a, ke, iterations=1)
+        a = cv2.GaussianBlur(a_ero, (3, 3), 0.35)
+        a[a < 22] = 0
+
+    # 4. Foreground color decontamination on edge pixels (Photoshop-style anti-fringe)
+    rgb_clean = crop_rgb.copy()
+    if decontaminate and np.any(a >= 235) and np.any((a > 0) & (a < 235)):
+        solid_inv = (a < 235).astype(np.uint8)
+        _, labels = cv2.distanceTransformWithLabels(solid_inv, cv2.DIST_L2, 3, labelType=cv2.DIST_LABEL_PIXEL)
+        solid_ys, solid_xs = np.where(a >= 235)
+        if len(solid_ys) > 0:
+            edge_mask = (a > 0) & (a < 235)
+            idx = np.clip(labels[edge_mask] - 1, 0, len(solid_ys) - 1)
+            nearest_rgb = crop_rgb[solid_ys[idx], solid_xs[idx]]
+            w_decont = np.clip((235.0 - a[edge_mask].astype(np.float32)) / 160.0, 0.0, 1.0)[:, None]
+            blended = crop_rgb[edge_mask].astype(np.float32) * (1.0 - w_decont) + nearest_rgb.astype(np.float32) * w_decont
+            rgb_clean[edge_mask] = np.clip(blended, 0, 255).astype(np.uint8)
+
+    return rgb_clean, a
+
+
+def _run_sam2_single_object(
+    processor: Any,
+    model: Any,
+    full_im: Image.Image,
+    dev: str,
+    spec: dict[str, Any],
+) -> tuple[np.ndarray, float]:
+    """
+    Run SAM 2.1 with automatic Crop-First High-Res Mode:
+    When `box` is provided and smaller than 80% of the canvas, crops a padded window around `box`
+    so SAM 2.1 dedicates its entire 1024x1024 -> 256x256 resolution ONLY to that object (4x-6x sharper edges!).
+    Returns `(full_logits_float32_HxW, best_iou_score)`.
+    """
+    import torch
+
+    w, h = full_im.size
+    pts = spec.get("points")
+    lbls = spec.get("labels")
+    box = spec.get("box")
+    use_crop = bool(spec.get("crop_refine", True)) and box is not None
+
+    cx1, cy1, cx2, cy2 = 0, 0, w, h
+    if use_crop:
+        bx1, by1, bx2, by2 = [float(v) for v in box]
+        bw, bh = max(16.0, bx2 - bx1), max(16.0, by2 - by1)
+        if bw < w * 0.85 or bh < h * 0.85:
+            pad_x = max(48.0, bw * 0.24)
+            pad_y = max(48.0, bh * 0.24)
+            cx1 = max(0, int(round(bx1 - pad_x)))
+            cy1 = max(0, int(round(by1 - pad_y)))
+            cx2 = min(w, int(round(bx2 + pad_x)))
+            cy2 = min(h, int(round(by2 + pad_y)))
+
+    work_im = full_im.crop((cx1, cy1, cx2, cy2)) if (cx1 > 0 or cy1 > 0 or cx2 < w or cy2 < h) else full_im
+    proc_kwargs: dict[str, Any] = {"images": work_im, "return_tensors": "pt"}
+
+    if pts:
+        if not lbls:
+            lbls = [1] * len(pts)
+        # Keep only points inside crop window (clamped safely)
+        adj_pts = []
+        adj_lbls = []
+        for p, l in zip(pts, lbls):
+            px, py = float(p[0]) - cx1, float(p[1]) - cy1
+            if -5 <= px <= (cx2 - cx1 + 5) and -5 <= py <= (cy2 - cy1 + 5):
+                adj_pts.append([max(0.0, min(float(cx2 - cx1 - 1), px)), max(0.0, min(float(cy2 - cy1 - 1), py))])
+                adj_lbls.append(int(l))
+        if adj_pts:
+            proc_kwargs["input_points"] = [[adj_pts]]
+            proc_kwargs["input_labels"] = [[adj_lbls]]
+
+    if box:
+        proc_kwargs["input_boxes"] = [
+            [[float(box[0]) - cx1, float(box[1]) - cy1, float(box[2]) - cx1, float(box[3]) - cy1]]
+        ]
+
+    inputs = processor(**proc_kwargs).to(dev)
+    with torch.no_grad():
+        outputs = model(**inputs, multimask_output=True)
+    logits_post = processor.post_process_masks(
+        outputs.pred_masks.cpu(),
+        inputs["original_sizes"].cpu(),
+        binarize=False,
+    )[0][0]
+    scores = outputs.iou_scores.cpu().numpy()[0, 0]
+    if spec.get("pick_largest_mask"):
+        areas = [int((logits_post[i].numpy() > 0).sum()) for i in range(logits_post.shape[0])]
+        best_idx = int(np.argmax(areas))
+    else:
+        best_idx = int(np.argmax(scores))
+
+    crop_logits = logits_post[best_idx].numpy().astype(np.float32)
+    full_logits = np.full((h, w), -10.0, dtype=np.float32)
+    full_logits[cy1:cy2, cx1:cx2] = crop_logits
+
+    # Clip strictly to slight pad around provided box to avoid stray background leakage
+    if box:
+        bx1, by1, bx2, by2 = [int(round(v)) for v in box]
+        pad_clip = int(spec.get("box_clip_pad", 12))
+        clip = np.zeros((h, w), dtype=bool)
+        clip[max(0, by1 - pad_clip) : min(h, by2 + pad_clip), max(0, bx1 - pad_clip) : min(w, bx2 + pad_clip)] = True
+        full_logits[~clip] = -10.0
+
+    return full_logits, float(scores[best_idx])
+
+
 def make_grid(image_path: str | Path, out_path: str | Path, *, step: int = 100, max_side: int = 1400) -> dict[str, Any]:
     im = Image.open(image_path).convert("RGB")
     w, h = im.size
@@ -191,30 +401,7 @@ def segment_sam2(
     with torch.no_grad():
         for idx, spec in enumerate(objects_spec):
             oid = str(spec.get("id") or f"obj_{idx + 1:02d}")
-            pts = spec.get("points")
-            lbls = spec.get("labels")
-            box = spec.get("box")
-            feather = int(spec.get("feather_px", 1))
-
-            proc_kwargs: dict[str, Any] = {"images": im, "return_tensors": "pt"}
-            if pts:
-                if not lbls:
-                    lbls = [1] * len(pts)
-                proc_kwargs["input_points"] = [[[[float(p[0]), float(p[1])] for p in pts]]]
-                proc_kwargs["input_labels"] = [[[int(v) for v in lbls]]]
-            if box:
-                proc_kwargs["input_boxes"] = [[[float(box[0]), float(box[1]), float(box[2]), float(box[3])]]]
-
-            inputs = processor(**proc_kwargs).to(dev)
-            outputs = model(**inputs, multimask_output=True)
-            logits_post = processor.post_process_masks(
-                outputs.pred_masks.cpu(),
-                inputs["original_sizes"].cpu(),
-                binarize=False,
-            )[0][0]  # shape: (num_masks, H, W)
-            scores = outputs.iou_scores.cpu().numpy()[0, 0]
-            best_idx = int(np.argmax(scores))
-            logits = logits_post[best_idx].numpy()
+            logits, best_score = _run_sam2_single_object(processor, model, im, dev, spec)
             mask_bin = (logits > 0.0).astype(np.uint8) * 255
 
             if not np.any(mask_bin > 0):
@@ -223,23 +410,35 @@ def segment_sam2(
 
             mask_filled = _fill_mask_holes(mask_bin) if spec.get("fill_holes", True) else mask_bin
             union_mask = np.maximum(union_mask, mask_filled)
-            # Smooth anti-aliased alpha directly from continuous logits + filled interior holes
+            # Smooth anti-aliased alpha directly from high-res crop logits + filled interior holes
             alpha = np.clip((logits + 0.6) / 2.2, 0.0, 1.0)
             alpha = (alpha * 255.0).astype(np.uint8)
             alpha[logits < -1.5] = 0
             if spec.get("fill_holes", True):
                 alpha = np.maximum(alpha, mask_filled)
-            if feather > 0:
-                k = feather * 2 + 1
-                alpha = cv2.GaussianBlur(alpha, (k, k), 0.5)
 
             ys, xs = np.where(alpha > 10)
-            x1, x2 = int(xs.min()), int(xs.max()) + 1
-            y1, y2 = int(ys.min()), int(ys.max()) + 1
+            if len(xs) == 0:
+                cutouts.append({"id": oid, "empty": True})
+                continue
+            x1, x2 = max(0, int(xs.min()) - 4), min(w, int(xs.max()) + 5)
+            y1, y2 = max(0, int(ys.min()) - 4), min(h, int(ys.max()) + 5)
 
-            crop_rgb = arr[y1:y2, x1:x2]
-            crop_a = alpha[y1:y2, x1:x2]
-            rgba = np.dstack([crop_rgb, crop_a])
+            crop_rgb, crop_a = refine_cutout_rgba(
+                arr[y1:y2, x1:x2],
+                alpha[y1:y2, x1:x2],
+                guided_radius=int(spec.get("guided_radius", 3)),
+                erode_halo_px=int(spec.get("erode_halo_px", 1)),
+                decontaminate=bool(spec.get("decontaminate", True)),
+            )
+            # Re-tighten bounding box after cleanup
+            ys2, xs2 = np.where(crop_a > 12)
+            if len(xs2) == 0:
+                cutouts.append({"id": oid, "empty": True})
+                continue
+            tx1, tx2 = int(xs2.min()), int(xs2.max()) + 1
+            ty1, ty2 = int(ys2.min()), int(ys2.max()) + 1
+            rgba = np.dstack([crop_rgb[ty1:ty2, tx1:tx2], crop_a[ty1:ty2, tx1:tx2]])
 
             png_file = out_path / f"{oid}.png"
             Image.fromarray(rgba, mode="RGBA").save(png_file, format="PNG")
@@ -247,11 +446,11 @@ def segment_sam2(
                 {
                     "id": oid,
                     "path": str(png_file.resolve()),
-                    "x": x1,
-                    "y": y1,
-                    "w": x2 - x1,
-                    "h": y2 - y1,
-                    "iou": round(float(scores[best_idx]), 3),
+                    "x": x1 + tx1,
+                    "y": y1 + ty1,
+                    "w": tx2 - tx1,
+                    "h": ty2 - ty1,
+                    "iou": round(best_score, 3),
                 }
             )
 
@@ -341,30 +540,7 @@ def run_pipeline(
         with torch.no_grad():
             for idx, spec in enumerate(objects_spec):
                 oid = str(spec.get("id") or f"obj_{idx + 1:02d}")
-                pts = spec.get("points")
-                lbls = spec.get("labels")
-                box = spec.get("box")
-                feather = int(spec.get("feather_px", 1))
-
-                proc_kwargs: dict[str, Any] = {"images": clean_notext_im, "return_tensors": "pt"}
-                if pts:
-                    if not lbls:
-                        lbls = [1] * len(pts)
-                    proc_kwargs["input_points"] = [[[[float(p[0]), float(p[1])] for p in pts]]]
-                    proc_kwargs["input_labels"] = [[[int(v) for v in lbls]]]
-                if box:
-                    proc_kwargs["input_boxes"] = [[[float(box[0]), float(box[1]), float(box[2]), float(box[3])]]]
-
-                inputs = processor(**proc_kwargs).to(dev)
-                outputs = sam(**inputs, multimask_output=True)
-                logits_post = processor.post_process_masks(
-                    outputs.pred_masks.cpu(),
-                    inputs["original_sizes"].cpu(),
-                    binarize=False,
-                )[0][0]
-                scores = outputs.iou_scores.cpu().numpy()[0, 0]
-                best_idx = int(np.argmax(scores))
-                logits = logits_post[best_idx].numpy()
+                logits, best_score = _run_sam2_single_object(processor, sam, clean_notext_im, dev, spec)
                 mask_bin = (logits > 0.0).astype(np.uint8) * 255
 
                 if not np.any(mask_bin > 0):
@@ -378,26 +554,40 @@ def run_pipeline(
                 alpha[logits < -1.5] = 0
                 if spec.get("fill_holes", True):
                     alpha = np.maximum(alpha, mask_filled)
-                if feather > 0:
-                    k = feather * 2 + 1
-                    alpha = cv2.GaussianBlur(alpha, (k, k), 0.5)
 
                 ys, xs = np.where(alpha > 10)
-                x1, x2 = int(xs.min()), int(xs.max()) + 1
-                y1, y2 = int(ys.min()), int(ys.max()) + 1
+                if len(xs) == 0:
+                    cutouts.append({"id": oid, "empty": True})
+                    continue
+                x1, x2 = max(0, int(xs.min()) - 4), min(w, int(xs.max()) + 5)
+                y1, y2 = max(0, int(ys.min()) - 4), min(h, int(ys.max()) + 5)
 
-                rgba = np.dstack([work_arr[y1:y2, x1:x2], alpha[y1:y2, x1:x2]])
+                crop_rgb, crop_a = refine_cutout_rgba(
+                    work_arr[y1:y2, x1:x2],
+                    alpha[y1:y2, x1:x2],
+                    guided_radius=int(spec.get("guided_radius", 3)),
+                    erode_halo_px=int(spec.get("erode_halo_px", 1)),
+                    decontaminate=bool(spec.get("decontaminate", True)),
+                )
+                ys2, xs2 = np.where(crop_a > 12)
+                if len(xs2) == 0:
+                    cutouts.append({"id": oid, "empty": True})
+                    continue
+                tx1, tx2 = int(xs2.min()), int(xs2.max()) + 1
+                ty1, ty2 = int(ys2.min()), int(ys2.max()) + 1
+                rgba = np.dstack([crop_rgb[ty1:ty2, tx1:tx2], crop_a[ty1:ty2, tx1:tx2]])
+
                 png_file = out_path / f"{oid}.png"
                 Image.fromarray(rgba, mode="RGBA").save(png_file, format="PNG")
                 cutouts.append(
                     {
                         "id": oid,
                         "path": str(png_file.resolve()),
-                        "x": x1,
-                        "y": y1,
-                        "w": x2 - x1,
-                        "h": y2 - y1,
-                        "iou": round(float(scores[best_idx]), 3),
+                        "x": x1 + tx1,
+                        "y": y1 + ty1,
+                        "w": tx2 - tx1,
+                        "h": ty2 - ty1,
+                        "iou": round(best_score, 3),
                     }
                 )
 

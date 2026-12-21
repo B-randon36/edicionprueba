@@ -531,6 +531,9 @@ def create_studio_request(
         "  1. Invoca al subagente `image-generator` (`TypeName=\"image-generator\"`, `Role=\"Background Reconstructor\"`) pasándole `_clean_notext.png` (o la imagen original) para generar el **fondo limpio 100% fotorrealista** eliminando por completo los sujetos recortados y TODOS los textos, continuando de forma natural el escenario exacto detrás (bosque, tronco, luces, cielo, textura, etc.) con el mismo encuadre e iluminación.\n"
         f"  2. Fusiona ese fondo limpio en el hueco exacto con: `{GPU_PYTHON_EXE} -m backend.ai_helpers blend-bg \"{output_dir}\\_clean_notext.png\" \"<ruta_fondo_generado>\" \"{output_dir}\\_union_mask.png\" \"{output_dir}\\01_fondo_limpio.png\"` (si el fondo generado completo se ve aún más limpio y alineado, redimensiónalo a `W×H` y guárdalo como `01_fondo_limpio.png`).\n"
         "  3. Vuelve a verificar `01_fondo_limpio.png` con `read_file` para confirmar que quedó impecable antes de armar CorelDRAW.\n\n"
+        "**REGLA OBLIGATORIA DE BORDES NÍTIDOS EN RECORTES (CERO MORDIDAS NI HALOS):**\n"
+        "- Pasa **SIEMPRE** una `box: [x1, y1, x2, y2]` ajustada + puntos positivos (`1`) y negativos (`0`) en bordes cercanos dentro de `_plan.json` para que `backend.ai_helpers` active **Crop-First High-Res SAM 2.1 + Filtro Guiado RGB 3-canales + Decontaminación de halos**.\n"
+        "- Inspecciona los recortes clave antes de llevarlos a CorelDRAW; prohibido entregar bordes mordidos, serruchados o con halo de color del fondo.\n\n"
     )
     speed_rules = (
         "**MODO RÁPIDO OBLIGATORIO (PRESUPUESTO ESTRICTO: MÁXIMO 5 TURNOS · ~1–2 MINUTOS):**\n"
