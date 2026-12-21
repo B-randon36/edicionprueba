@@ -372,7 +372,8 @@ class CorelDesigner:
         return shape
 
     def save_cdr(self, path: str | Path) -> None:
-        self.doc.SaveAs(str(Path(path).resolve()))
+        opts = self.app.CreateStructSaveAsOptions()
+        self.doc.SaveAs(str(Path(path).resolve()), opts)
 
     def import_svg(
         self,
