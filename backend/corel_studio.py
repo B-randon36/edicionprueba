@@ -520,8 +520,8 @@ def create_studio_request(
         + "**FLUJO EXACTO:**\n"
         f"1. **TURNO 1 (en paralelo):** `read_file` de la imagen adjunta + 1 comando sin PyTorch: `Set-Location D:\\programacionprueba\\edicionprueba; {GPU_PYTHON_EXE} -m backend.ai_helpers grid <img_in> \"{output_dir}\\_grid.jpg\"; {GPU_PYTHON_EXE} -m backend.ai_helpers ocr <img_in>`.\n"
         f"2. **TURNO 2 (1 solo proceso GPU):** Mira `_grid.jpg` con `read_file`, escribe `_plan.json` (`text_boxes` + máximo 3–5 `objects` principales) y ejecuta `{GPU_PYTHON_EXE} -m backend.ai_helpers pipeline <img_in> \"{output_dir}\" --plan-json \"{output_dir}\\_plan.json\"`.\n"
-        "3. **TURNO 3 (Control de calidad del fondo):** Revisa `01_fondo_limpio.png` con `read_file`. Si `needs_generative_bg` es `true` o ves cualquier mancha borrosa, lanza `image-generator` y luego `blend-bg` para dejar `01_fondo_limpio.png` fotorrealista y limpio.\n"
-        f"4. **TURNO FINAL (CorelDRAW + cierre en 1 solo script con `BypassSandbox: true`):** Ejecuta 1 script Python usando `CorelDesigner(corel_version='{corel_version}')` de `D:\\programacionprueba\\edicionprueba\\backend\\corel_studio.py` que importe `01_fondo_limpio.png` limpio, las capas de `manifest.json` (`import_image` / `import_svg`), cree todos los textos artísticos editables (`add_text`), guarde `preview.png`, borre temporales (`_grid.jpg`, `_plan.json`, `_clean_notext.png`, `_union_mask.png`) y escriba `result.txt` en `{output_dir}`."
+        "3. **TURNO 3 (Control de calidad del fondo):** Si `manifest.json` marca `needs_generative_bg: true` (el borrador quedó en `_lama_draft_bg.png` y aún NO existe `01_fondo_limpio.png`) O si ves cualquier mancha borrosa, lanza `image-generator` con `_clean_notext.png` y genera `01_fondo_limpio.png` limpio y fotorrealista (usa `blend-bg` o el fondo generado redimensionado a `W×H` si quedó aún más nítido). Verifícalo con `read_file`.\n"
+        f"4. **TURNO FINAL (CorelDRAW + cierre en 1 solo script con `BypassSandbox: true`):** Ejecuta 1 script Python usando `CorelDesigner(corel_version='{corel_version}')` de `D:\\programacionprueba\\edicionprueba\\backend\\corel_studio.py` que importe `01_fondo_limpio.png` limpio, las capas de `manifest.json` (`import_image` / `import_svg`), cree todos los textos artísticos editables (`add_text`), guarde `preview.png`, borre temporales (`_grid.jpg`, `_plan.json`, `_clean_notext.png`, `_union_mask.png`, `_lama_draft_bg.png`) y escriba `result.txt` en `{output_dir}`."
         if is_fast
         else (
             "**Instrucciones de orquestación (Modo Máxima Precisión):**\n"
@@ -671,10 +671,12 @@ def hydrate_studio_request(req_dir: Path, refresh_live: bool = True) -> dict[str
                 pass
 
         for p in sorted(output_dir.rglob("*")):
-            if not p.is_file() or p.name == "result.txt":
+            if not p.is_file() or p.name == "result.txt" or p.name.startswith("_"):
                 continue
             rel = p.relative_to(output_dir).as_posix()
-            url = f"/api/corel-studio/requests/{req_id}/output/{rel}"
+            st_stat = p.stat()
+            mtime_v = int(st_stat.st_mtime)
+            url = f"/api/corel-studio/requests/{req_id}/output/{rel}?v={mtime_v}"
             is_img = p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
             if p.name.lower() == "preview.png":
                 preview_url = url
@@ -682,7 +684,7 @@ def hydrate_studio_request(req_dir: Path, refresh_live: bool = True) -> dict[str
                 {
                     "name": rel,
                     "isImage": is_img,
-                    "sizeKb": round(p.stat().st_size / 1024, 1),
+                    "sizeKb": round(st_stat.st_size / 1024, 1),
                     "url": url,
                 }
             )
@@ -751,6 +753,6 @@ def build_request_zip(req_id: str) -> bytes | None:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for p in sorted(out_dir.rglob("*")):
-            if p.is_file():
+            if p.is_file() and not p.name.startswith("_"):
                 zf.write(p, arcname=p.relative_to(out_dir).as_posix())
     return buf.getvalue()

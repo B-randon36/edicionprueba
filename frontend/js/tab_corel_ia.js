@@ -270,7 +270,7 @@
         r.runState,
         r.resultText,
         r.previewUrl,
-        (r.outputs || []).length,
+        (r.outputs || []).map((o) => o.url),
         isRequestRunning(r) ? Math.floor(Date.now() / 5000) : 0,
       ])
     );
@@ -367,7 +367,7 @@
         const previewHtml = req.previewUrl
           ? `<div class="mt-3 rounded-xl overflow-hidden border border-slate-300 checkerboard flex justify-center max-h-80 cursor-zoom-in"
                   data-lightbox-url="${escapeHtml(req.previewUrl)}" data-lightbox-name="preview.png">
-               <img src="${escapeHtml(req.previewUrl)}?t=${Date.now()}" alt="Vista previa" class="max-h-80 object-contain" loading="lazy" />
+               <img src="${escapeHtml(req.previewUrl)}" alt="Vista previa" class="max-h-80 object-contain" loading="lazy" />
              </div>`
           : "";
 

@@ -310,6 +310,7 @@ def run_pipeline(
 
     # Step 1: Erase text boxes with LaMa
     work_arr = arr.copy()
+    text_mask_full = np.zeros((h, w), dtype=np.uint8)
     if text_boxes:
         tmask = np.zeros((h, w), dtype=np.uint8)
         for b in text_boxes:
@@ -321,6 +322,7 @@ def run_pipeline(
         if text_dilate > 0 and np.any(tmask > 0):
             k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (text_dilate * 2 + 1, text_dilate * 2 + 1))
             tmask = cv2.dilate(tmask, k, iterations=1)
+        text_mask_full = tmask
         if np.any(tmask > 0):
             work_arr = _get_lama().infer(work_arr, tmask > 0)
 
@@ -399,13 +401,17 @@ def run_pipeline(
                     }
                 )
 
-    # Always fill interior holes in union_mask so nothing (like a held jar/logo) is left floating!
+    # Always fill interior holes in union_mask AND combine text_mask_full so blend-bg also fixes
+    # any LaMa blur over large title text areas!
     union_mask = _fill_mask_holes(union_mask)
+    full_erase_mask = np.maximum(union_mask, text_mask_full)
     union_path = out_path / "_union_mask.png"
-    Image.fromarray(union_mask, mode="L").save(union_path, format="PNG")
-    hole_stats = _analyze_mask_hole(union_mask)
+    Image.fromarray(full_erase_mask, mode="L").save(union_path, format="PNG")
+    hole_stats = _analyze_mask_hole(full_erase_mask)
 
-    # Step 3: Clean background behind cut objects using same LaMa instance
+    # Step 3: Clean background behind cut objects using same LaMa instance.
+    # If needs_generative_bg is True, save LaMa result ONLY as hidden `_lama_draft_bg.png` so the
+    # web UI never exposes or caches a blurry temporary LaMa background before image-generator finishes!
     bg_arr = work_arr
     if clean_bg and np.any(union_mask > 0):
         omask = union_mask
@@ -414,13 +420,17 @@ def run_pipeline(
             omask = cv2.dilate(omask, k, iterations=1)
         bg_arr = _get_lama().infer(work_arr, omask > 0)
 
-    bg_path = out_path / "01_fondo_limpio.png"
+    if hole_stats["needs_generative_bg"]:
+        bg_path = out_path / "_lama_draft_bg.png"
+    else:
+        bg_path = out_path / "01_fondo_limpio.png"
     Image.fromarray(bg_arr, mode="RGB").save(bg_path, format="PNG")
 
     manifest = {
         "image_width": w,
         "image_height": h,
         "background_path": str(bg_path.resolve()),
+        "final_background_target": str((out_path / "01_fondo_limpio.png").resolve()),
         "clean_notext_path": str(clean_notext_path.resolve()),
         "union_mask_path": str(union_path.resolve()),
         **hole_stats,
