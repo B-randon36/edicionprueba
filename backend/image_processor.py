@@ -13,9 +13,19 @@ import numpy as np
 import cv2
 from PIL import Image, ImageOps, ImageFilter
 from backend.config import MODELS_DIR
+from backend.upscayl_engine import (
+    DEFAULT_UPSCAYL_MODEL,
+    get_upscayl_status,
+    upscale_pil_upscayl,
+)
 
 _REMBG_SESSIONS: Dict[str, Any] = {}
 _ESRGAN_SESSION = None
+_LAST_UPSCALE_META: Dict[str, str] = {"motor": "Clásico", "modelo": ""}
+
+
+def obtener_ultimo_motor_upscale() -> Dict[str, str]:
+    return dict(_LAST_UPSCALE_META)
 
 
 def _get_rembg_session(model_name: str = "isnet-general-use"):
@@ -245,7 +255,9 @@ def mejorar_resolucion_pil(
     img: Image.Image,
     factor: int = 2,
     mejorar_calidad: bool = True,
+    modelo_upscayl: str = DEFAULT_UPSCAYL_MODEL,
 ) -> Image.Image:
+    global _LAST_UPSCALE_META
     if factor not in (1, 2, 4):
         factor = 2
 
@@ -259,7 +271,8 @@ def mejorar_resolucion_pil(
         alpha = None
 
     w, h = rgb.size
-    max_edge_final = 5200
+    upscayl_ready = get_upscayl_status()["disponible"]
+    max_edge_final = 8192 if upscayl_ready else 5200
     target_w = w * factor
     target_h = h * factor
     if max(target_w, target_h) > max_edge_final:
@@ -267,10 +280,40 @@ def mejorar_resolucion_pil(
         target_w = max(1, int(round(w * escala_real)))
         target_h = max(1, int(round(h * escala_real)))
 
+    # 1) Motor principal: Upscayl NCNN (Vulkan GPU en RTX 3060) — 20x-40x más rápido y modelos RRDBNet completos
+    if upscayl_ready and (factor in (2, 4) or mejorar_calidad):
+        upscayl_res = upscale_pil_upscayl(
+            img,
+            scale=factor,
+            model=modelo_upscayl or DEFAULT_UPSCAYL_MODEL,
+            max_edge=max_edge_final,
+        )
+        if upscayl_res is not None:
+            _LAST_UPSCALE_META = {
+                "motor": "Upscayl NCNN (Vulkan GPU)",
+                "modelo": modelo_upscayl or DEFAULT_UPSCAYL_MODEL,
+            }
+            # Si el usuario activó realce de contraste/definición adicional, aplicamos un toque suave sin ensuciar
+            if mejorar_calidad:
+                has_a = upscayl_res.mode == "RGBA"
+                if has_a:
+                    u_rgb = upscayl_res.convert("RGB")
+                    u_a = upscayl_res.split()[3]
+                else:
+                    u_rgb = upscayl_res.convert("RGB")
+                    u_a = None
+                u_rgb = u_rgb.filter(ImageFilter.UnsharpMask(radius=0.8, percent=70, threshold=3))
+                if u_a is not None:
+                    r, g, b = u_rgb.split()
+                    return Image.merge("RGBA", (r, g, b, u_a))
+                return u_rgb
+            return upscayl_res
+
     arr_rgb = np.array(rgb)
 
-    # Caso x1: Restaurar nitidez, contraste y limpiar ruido de WhatsApp sin cambiar tamaño
+    # 2) Caso x1 sin Upscayl: Restaurar nitidez, contraste y limpiar ruido de WhatsApp sin cambiar tamaño
     if factor == 1 or (target_w, target_h) == (w, h):
+        _LAST_UPSCALE_META = {"motor": "Filtro Limpieza HD (CPU)", "modelo": "clahe-bilateral"}
         if mejorar_calidad:
             bgr = cv2.cvtColor(arr_rgb, cv2.COLOR_RGB2BGR)
             bgr_clean = _restaurar_claridad_bgr(bgr, mejorar_contraste=True)
@@ -283,8 +326,7 @@ def mejorar_resolucion_pil(
             return Image.merge("RGBA", (r, g, b, alpha))
         return out_rgb
 
-    # Caso x2 o x4: Intentar Super-Resolución Neuronal IA (Real-ESRGAN ONNX)
-    # Si la imagen de entrada ya supera 1300 px en su lado mayor, pre-ajustamos para que el x4 neuronal sea ágil en CPU
+    # 3) Respaldo CPU: Real-ESRGAN ONNX
     max_in_esrgan = 1300
     work_rgb = arr_rgb
     if max(w, h) > max_in_esrgan:
@@ -298,6 +340,7 @@ def mejorar_resolucion_pil(
     sr_x4 = _superres_realesrgan_x4_rgb(work_rgb) if mejorar_calidad else None
 
     if sr_x4 is not None:
+        _LAST_UPSCALE_META = {"motor": "Real-ESRGAN ONNX (CPU)", "modelo": "realesr-general-x4v3"}
         pil_sr = Image.fromarray(sr_x4)
         if pil_sr.size != (target_w, target_h):
             upscaled_rgb = pil_sr.resize((target_w, target_h), Image.Resampling.LANCZOS)
@@ -311,7 +354,7 @@ def mejorar_resolucion_pil(
                 ImageFilter.UnsharpMask(radius=1.1, percent=110, threshold=3)
             )
     else:
-        # Respaldo clásico rápido si no está el modelo ONNX
+        _LAST_UPSCALE_META = {"motor": "Escalado Bicúbico (CPU)", "modelo": "bicubic"}
         arr_bgr = cv2.cvtColor(arr_rgb, cv2.COLOR_RGB2BGR)
         clean_bgr = _restaurar_claridad_bgr(arr_bgr, mejorar_contraste=mejorar_calidad)
         upscaled_bgr = cv2.resize(clean_bgr, (target_w, target_h), interpolation=cv2.INTER_CUBIC)

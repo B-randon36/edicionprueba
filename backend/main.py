@@ -48,10 +48,12 @@ from backend.image_processor import (
     abrir_imagen_corregida,
     quitar_fondo_pil,
     mejorar_resolucion_pil,
+    obtener_ultimo_motor_upscale,
     imagen_a_png_bytes,
     convertir_a_cmyk_bytes,
     extraer_adn_imagen,
 )
+from backend.upscayl_engine import DEFAULT_UPSCAYL_MODEL, get_upscayl_status
 from backend.ollama_service import (
     verificar_estado_ollama,
     generar_prompt_maestro,
@@ -271,6 +273,11 @@ def api_guardar_pedido(payload: GuardarPedidoRequest) -> Dict[str, Any]:
 # ----------------- Endpoints de Pestaña 2: Preparador de Fotos -----------------
 
 
+@app.get("/api/fotos/upscayl-estado")
+def api_upscayl_estado() -> Dict[str, Any]:
+    return {"ok": True, **get_upscayl_status()}
+
+
 @app.post("/api/fotos/procesar")
 async def api_procesar_foto(
     archivo: UploadFile = File(...),
@@ -279,6 +286,7 @@ async def api_procesar_foto(
     mejorar_calidad: bool = Form(True),
     modo_recorte: str = Form("ia_alta_precision"),
     tolerancia_borde: int = Form(32),
+    modelo_upscayl: str = Form(DEFAULT_UPSCAYL_MODEL),
 ) -> Dict[str, Any]:
     raw_bytes = await archivo.read()
     if not raw_bytes:
@@ -290,14 +298,22 @@ async def api_procesar_foto(
         raise HTTPException(status_code=400, detail=f"No se pudo abrir la imagen: {exc}")
 
     orig_w, orig_h = img.size
+    motor_info: Dict[str, str] = {"motor": "Local", "modelo": ""}
 
     if quitar_fondo:
-        img = quitar_fondo_pil(img, modo=modo_recorte, tolerancia=tolerancia_borde)
+        img = await asyncio.to_thread(quitar_fondo_pil, img, modo=modo_recorte, tolerancia=tolerancia_borde)
 
     if escala in (2, 4) or mejorar_calidad:
-        img = mejorar_resolucion_pil(img, factor=escala, mejorar_calidad=mejorar_calidad)
+        img = await asyncio.to_thread(
+            mejorar_resolucion_pil,
+            img,
+            factor=escala,
+            mejorar_calidad=mejorar_calidad,
+            modelo_upscayl=modelo_upscayl or DEFAULT_UPSCAYL_MODEL,
+        )
+        motor_info = obtener_ultimo_motor_upscale()
 
-    png_bytes = imagen_a_png_bytes(img)
+    png_bytes = await asyncio.to_thread(imagen_a_png_bytes, img)
     b64_png = "data:image/png;base64," + base64.b64encode(png_bytes).decode("ascii")
     new_w, new_h = img.size
 
@@ -309,6 +325,8 @@ async def api_procesar_foto(
         "ancho_final": new_w,
         "alto_final": new_h,
         "tiene_transparencia": quitar_fondo or (img.mode == "RGBA"),
+        "motor_usado": motor_info.get("motor", ""),
+        "modelo_usado": motor_info.get("modelo", ""),
     }
 
 
@@ -570,6 +588,8 @@ async def api_corel_studio_create(
     corel_version: str = Form("24"),
     size_preset: str = Form("auto"),
     vectorize_graphics: bool = Form(True),
+    upscale_images: bool = Form(False),
+    upscale_model: str = Form(DEFAULT_UPSCAYL_MODEL),
     speed_mode: str = Form("fast"),
     files: List[UploadFile] = File(default=[]),
 ) -> Dict[str, Any]:
@@ -602,6 +622,8 @@ async def api_corel_studio_create(
             corel_version=cver,
             size_preset=size_preset or "auto",
             vectorize_graphics=vectorize_graphics,
+            upscale_images=upscale_images,
+            upscale_model=upscale_model or DEFAULT_UPSCAYL_MODEL,
             speed_mode=smode,
         )
     except Exception as exc:

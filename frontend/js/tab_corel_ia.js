@@ -427,6 +427,7 @@
                   ${corelLabel ? `<span class="px-2 py-0.5 rounded bg-white/15 font-semibold">${escapeHtml(corelLabel)}</span>` : ""}
                   ${req.sizePreset && req.sizePreset !== "auto" ? `<span class="px-2 py-0.5 rounded bg-white/15 font-semibold">${escapeHtml(req.sizePreset)}</span>` : ""}
                   ${req.vectorizeGraphics ? `<span class="px-2 py-0.5 rounded bg-white/15 font-semibold">Vectores 1-clic</span>` : ""}
+                  ${req.upscaleImages ? `<span class="px-2 py-0.5 rounded bg-emerald-400/25 font-semibold">Upscayl HD</span>` : ""}
                 </div>
                 <p class="text-sm whitespace-pre-wrap break-words font-medium">${escapeHtml(req.message)}</p>
                 ${inputsHtml}
@@ -526,6 +527,8 @@
       fd.append("corel_version", el("corel-select-version")?.value || "24");
       fd.append("size_preset", getEffectiveSizePreset());
       fd.append("vectorize_graphics", el("corel-chk-vectorize")?.checked ? "true" : "false");
+      fd.append("upscale_images", el("corel-chk-upscale")?.checked ? "true" : "false");
+      fd.append("upscale_model", el("corel-select-upscale-model")?.value || "upscayl-standard-4x");
       fd.append("speed_mode", el("corel-select-speed")?.value || "fast");
       for (const item of state.pendingFiles) {
         fd.append("files", item.file, item.file.name || "imagen.png");
@@ -632,6 +635,9 @@
     });
     el("corel-select-speed")?.addEventListener("change", (e) => {
       localStorage.setItem("lp_corel_speed", e.target.value);
+    });
+    el("corel-chk-upscale")?.addEventListener("change", (e) => {
+      el("corel-select-upscale-model")?.classList.toggle("hidden", !e.target.checked);
     });
     el("corel-ancho-cm")?.addEventListener("input", syncSharedDimensions);
     el("corel-alto-cm")?.addEventListener("input", syncSharedDimensions);

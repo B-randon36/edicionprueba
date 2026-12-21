@@ -484,6 +484,8 @@
     const rngTol = document.getElementById("rng-tolerancia-borde");
     const chkCalidad = document.getElementById("chk-mejorar-calidad");
     const chkTambienFondo = document.getElementById("chk-tambien-quitar-fondo");
+    const selModeloUpscayl = document.getElementById("sel-modelo-upscayl");
+    const modeloUpscayl = selModeloUpscayl ? selModeloUpscayl.value : "upscayl-standard-4x";
 
     let quitarFondo = true;
     let escala = 1;
@@ -521,6 +523,7 @@
       fd.append("escala", String(escala));
       fd.append("modo_recorte", modoRecorte);
       fd.append("tolerancia_borde", String(tolerancia));
+      fd.append("modelo_upscayl", modeloUpscayl);
 
       const resp = await fetch("/api/fotos/procesar", {
         method: "POST",
@@ -538,10 +541,14 @@
       const infoRes = document.getElementById("foto-info-resolucion");
       if (imgDespues) imgDespues.src = procesadaBase64;
       if (infoRes) {
+        const motorTxt = data.motor_usado
+          ? ` · ${data.motor_usado}${data.modelo_usado ? ` (${data.modelo_usado})` : ""}`
+          : "";
         infoRes.textContent =
           `Antes: ${data.ancho_original} × ${data.alto_original} px → ` +
           `Ahora: ${data.ancho_final} × ${data.alto_final} px ` +
-          (data.tiene_transparencia ? "(PNG transparente sin fondo)" : "(Nitidez mejorada)");
+          (data.tiene_transparencia ? "(PNG transparente sin fondo)" : "(Nitidez mejorada)") +
+          motorTxt;
       }
       actualizarSlider(50);
 
@@ -669,6 +676,32 @@
     document.querySelectorAll(".btn-accion-taller").forEach((btn) => {
       btn.addEventListener("click", () => seleccionarAccionTaller(btn.dataset.accionTaller));
     });
+
+    // Consultar estado real del motor Upscayl Vulkan GPU
+    fetch("/api/fotos/upscayl-estado")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data) return;
+        const badge = document.getElementById("badge-motor-upscayl");
+        if (badge) {
+          if (data.disponible) {
+            badge.textContent = "Upscayl Vulkan GPU Listo";
+            badge.className = "px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200";
+          } else {
+            badge.textContent = "Respaldo CPU ONNX";
+            badge.className = "px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-100 text-amber-800 border border-amber-200";
+          }
+        }
+        const sel = document.getElementById("sel-modelo-upscayl");
+        if (sel && Array.isArray(data.modelos) && data.modelos.some((m) => m.instalado)) {
+          sel.innerHTML = data.modelos
+            .filter((m) => m.instalado)
+            .map((m) => `<option value="${m.id}">${m.nombre}</option>`)
+            .join("");
+          if (data.modelo_default) sel.value = data.modelo_default;
+        }
+      })
+      .catch(() => {});
 
     inicializarRecortadorVisual();
 

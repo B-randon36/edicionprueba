@@ -152,14 +152,30 @@
             </select>
           </div>
 
-          <!-- Opción de Vectorización editable en CorelDRAW -->
-          <div class="pt-3 border-t border-slate-200">
+          <!-- Opción de Vectorización editable en CorelDRAW + Upscayl GPU -->
+          <div class="pt-3 border-t border-slate-200 space-y-2.5">
             <label class="flex items-start gap-2.5 cursor-pointer">
               <input id="corel-chk-vectorize" type="checkbox" checked class="mt-0.5 w-4 h-4 accent-blue-700 rounded shrink-0" />
               <span class="text-xs font-bold text-slate-800 leading-snug">
                 Vectorizar adornos/logos para cambiar color en 1 clic en Corel
               </span>
             </label>
+
+            <div class="space-y-1.5">
+              <label class="flex items-start gap-2.5 cursor-pointer">
+                <input id="corel-chk-upscale" type="checkbox" class="mt-0.5 w-4 h-4 accent-emerald-600 rounded shrink-0" />
+                <span class="text-xs font-bold text-slate-800 leading-snug">
+                  Mejorar calidad y resolución con Upscayl GPU (4x)
+                </span>
+              </label>
+              <select id="corel-select-upscale-model" class="hidden w-full px-2.5 py-2 border-2 border-emerald-300 rounded-xl font-bold text-xs bg-emerald-50/50 text-slate-800 focus:outline-none focus:border-emerald-600">
+                <option value="upscayl-standard-4x">Estándar — Fotos y Afiches</option>
+                <option value="ultrasharp-4x">UltraSharp — Letreros y Productos</option>
+                <option value="digital-art-4x">Arte Digital — Logos y Flyers</option>
+                <option value="remacri-4x">Remacri — Texturas Naturales</option>
+                <option value="upscayl-lite-4x">Rápido (Lite)</option>
+              </select>
+            </div>
           </div>
         </section>
 
@@ -413,8 +429,8 @@
         <button type="button" data-accion-taller="mejorar_calidad" class="btn-accion-taller p-4 rounded-2xl border-2 border-slate-200 bg-white hover:border-blue-400 text-left transition">
           <div class="w-11 h-11 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center mb-2.5" data-ui-icon="zoomIn" data-ui-cls="w-6 h-6"></div>
           <div class="font-black text-slate-900 text-base leading-tight">2. Mejorar Nitidez / CMYK</div>
-          <div class="text-xs text-slate-600 mt-1">Aumenta resolución (x2 / x4) para gigantografía o pasa a CMYK.</div>
-          <span class="inline-block mt-2 text-[11px] font-extrabold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">Local · Alta Nitidez</span>
+          <div class="text-xs text-slate-600 mt-1">Super-resolución Upscayl IA en GPU (x2 / x4) para gigantografía o CMYK.</div>
+          <span class="inline-block mt-2 text-[11px] font-extrabold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">Upscayl GPU · 4K/8K</span>
         </button>
 
         <button type="button" data-accion-taller="recrear_ia" class="btn-accion-taller p-4 rounded-2xl border-2 border-slate-200 bg-white hover:border-indigo-400 text-left transition">
@@ -497,8 +513,24 @@
               </div>
               <label class="flex items-center gap-2 text-xs font-bold text-blue-800 pt-1 cursor-pointer">
                 <input id="chk-mejorar-calidad" type="checkbox" checked class="w-4 h-4 accent-blue-700 rounded" />
-                <span>Activar filtro de alta definición y contraste</span>
+                <span>Activar realce extra de nitidez (Upscayl IA)</span>
               </label>
+
+              <div class="pt-2 border-t border-slate-100 space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <label for="sel-modelo-upscayl" class="font-black text-slate-900 text-xs">Modelo IA Upscayl:</label>
+                  <span id="badge-motor-upscayl" class="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                    Upscayl Vulkan GPU
+                  </span>
+                </div>
+                <select id="sel-modelo-upscayl" class="w-full px-3 py-2 rounded-xl border border-slate-300 font-bold text-xs bg-white focus:outline-none focus:border-blue-600">
+                  <option value="upscayl-standard-4x">Estándar — Fotos y Afiches (Recomendado)</option>
+                  <option value="ultrasharp-4x">UltraSharp — Letreros, Cajas y Productos</option>
+                  <option value="digital-art-4x">Arte Digital — Logos, Flyers e Ilustraciones</option>
+                  <option value="remacri-4x">Remacri — Texturas Naturales (Piel, Madera, Tela)</option>
+                  <option value="upscayl-lite-4x">Rápido (Lite) — Escalado instantáneo</option>
+                </select>
+              </div>
             </div>
             <div class="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2">
               <label for="sel-formato-cmyk" class="block font-black text-slate-900 text-sm">Formato si vas a descargar en CMYK:</label>

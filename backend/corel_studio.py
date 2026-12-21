@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from backend.config import COREL_STUDIO_DIR
+from backend.upscayl_engine import DEFAULT_UPSCAYL_MODEL, get_upscayl_status
 
 logger = logging.getLogger("letreros_pro.corel_studio")
 
@@ -137,18 +138,23 @@ def get_corel_studio_status() -> dict[str, Any]:
         logger.warning("CorelDRAW status check failed: %s", exc)
 
     gpu = _detect_gpu_info()
+    upscayl_info = get_upscayl_status()
+    tools = [
+        "SAM 2.1 (Recortes)",
+        "BiRefNet (Fondos)",
+        "LaMa (Limpieza)",
+        "vtracer (Vectores)",
+        "RapidOCR",
+        "CorelDRAW COM",
+    ]
+    if upscayl_info["disponible"]:
+        tools.insert(3, "Upscayl 4x (Vulkan)")
     return {
         "ok": True,
         "gpu": gpu,
         "corel": corel,
-        "tools": [
-            "SAM 2.1 (Recortes)",
-            "BiRefNet (Fondos)",
-            "LaMa (Limpieza)",
-            "vtracer (Vectores)",
-            "RapidOCR",
-            "CorelDRAW COM",
-        ],
+        "upscayl": upscayl_info,
+        "tools": tools,
     }
 
 
@@ -467,6 +473,8 @@ def create_studio_request(
     corel_version: str = "24",  # "24" (CorelDRAW 2022) | "27" (CorelDRAW 2026) | "auto"
     size_preset: str = "auto",
     vectorize_graphics: bool = True,
+    upscale_images: bool = False,
+    upscale_model: str = DEFAULT_UPSCAYL_MODEL,
     speed_mode: str = "fast",  # "fast" (flash, 3-4 turns ~1-2 min) | "precise" (pro)
 ) -> dict[str, Any]:
     req_id = f"req_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
@@ -521,6 +529,16 @@ def create_studio_request(
         else ""
     )
 
+    upscale_block = (
+        "\n\n**Super-Resolución IA Upscayl Vulkan GPU (ACTIVADA):**\n"
+        f"- Antes de desglosar una imagen borrosa/baja resolución (< 1600 px) O para mejorar las capas PNG recortadas y el fondo limpio antes de CorelDRAW, "
+        f"escala con Upscayl Vulkan en la RTX 3060 usando: "
+        f"`Set-Location D:\\programacionprueba\\edicionprueba; D:\\programacionprueba\\edicionprueba\\venv\\Scripts\\python.exe -m backend.upscayl_engine upscale <entrada.png> <salida_hd.png> --model {upscale_model} --scale 2` "
+        "(usa `--scale 4` si la imagen es menor a 900 px; soporta PNG con transparencia RGBA nativamente)."
+        if upscale_images
+        else ""
+    )
+
     is_fast = speed_mode != "precise"
     model_tier = "flash" if is_fast else "pro"
     bg_quality_rule = (
@@ -566,6 +584,7 @@ def create_studio_request(
         f"**Tamaño / medidas físicas:** {size_preset}\n"
         f"**Carpeta de salida para la web:** `{output_dir}`"
         f"{vector_block}"
+        f"{upscale_block}"
         f"{files_block}\n\n"
         f"{speed_rules}"
     )
@@ -595,6 +614,8 @@ def create_studio_request(
         "corelVersion": corel_version,
         "sizePreset": size_preset,
         "vectorizeGraphics": bool(vectorize_graphics),
+        "upscaleImages": bool(upscale_images),
+        "upscaleModel": upscale_model or DEFAULT_UPSCAYL_MODEL,
         "speedMode": "fast" if is_fast else "precise",
         "conversationId": conv_id,
         "runState": run_state,

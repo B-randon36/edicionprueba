@@ -779,6 +779,13 @@ def main() -> None:
     p_f = sub.add_parser("fonts")
     p_f.add_argument("--query", default="")
 
+    p_u = sub.add_parser("upscale")
+    p_u.add_argument("image")
+    p_u.add_argument("output")
+    p_u.add_argument("--model", default="upscayl-standard-4x")
+    p_u.add_argument("--scale", type=int, default=4, choices=[1, 2, 4])
+    p_u.add_argument("--max-edge", type=int, default=8192)
+
     args = parser.parse_args()
     if args.cmd == "grid":
         print(json.dumps(make_grid(args.image, args.output, step=args.step), ensure_ascii=False))
@@ -815,6 +822,21 @@ def main() -> None:
         )
     elif args.cmd == "fonts":
         print(json.dumps(list_fonts(args.query), ensure_ascii=False))
+    elif args.cmd == "upscale":
+        from backend.upscayl_engine import upscale_file_upscayl
+
+        print(
+            json.dumps(
+                upscale_file_upscayl(
+                    args.image,
+                    args.output,
+                    scale=args.scale,
+                    model=args.model,
+                    max_edge=args.max_edge,
+                ),
+                ensure_ascii=False,
+            )
+        )
 
 
 if __name__ == "__main__":
