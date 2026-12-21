@@ -298,7 +298,9 @@ class CorelDesigner:
         else:
             shape.Fill.ApplyNoFill()
         if stroke_hex and stroke_mm > 0:
-            shape.Outline.SetProperties(stroke_mm, Color=self._color(stroke_hex))
+            r_c, g_c, b_c = _hex_to_rgb(stroke_hex)
+            shape.Outline.Width = float(stroke_mm)
+            shape.Outline.Color.RGBAssign(r_c, g_c, b_c)
         else:
             shape.Outline.SetNoOutline()
         return shape
@@ -374,6 +376,24 @@ class CorelDesigner:
     def save_cdr(self, path: str | Path) -> None:
         opts = self.app.CreateStructSaveAsOptions()
         self.doc.SaveAs(str(Path(path).resolve()), opts)
+
+    def export_png(self, path: str | Path, *, width_px: int = 900, height_px: int | None = None) -> Path:
+        out_path = Path(path).resolve()
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        w_out = int(width_px)
+        h_out = int(height_px) if height_px else max(16, round(w_out * self.canvas_h_px / max(1, self.canvas_w_px)))
+        opts = self.app.CreateStructExportOptions()
+        opts.ImageType = 4  # cdrRGBColorImage
+        opts.Overwrite = True
+        opts.SizeX = w_out
+        opts.SizeY = h_out
+        opts.ResolutionX = 96
+        opts.ResolutionY = 96
+        opts.AntiAliasingType = 1
+        pal = self.app.CreateStructPaletteOptions()
+        exp = self.doc.ExportEx(str(out_path), 802, 0, opts, pal)
+        exp.Finish()
+        return out_path
 
     def import_svg(
         self,
