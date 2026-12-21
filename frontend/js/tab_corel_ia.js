@@ -161,12 +161,15 @@
     const dest = localStorage.getItem("lp_corel_dest");
     const ver = localStorage.getItem("lp_corel_ver");
     const size = localStorage.getItem("lp_corel_size");
+    const speed = localStorage.getItem("lp_corel_speed");
     const selDest = el("corel-select-dest");
     const selVer = el("corel-select-version");
     const selSize = el("corel-select-size");
+    const selSpeed = el("corel-select-speed");
     if (dest && selDest && [...selDest.options].some((o) => o.value === dest)) selDest.value = dest;
     if (ver && selVer && [...selVer.options].some((o) => o.value === ver)) selVer.value = ver;
     if (size && selSize && [...selSize.options].some((o) => o.value === size)) selSize.value = size;
+    if (speed && selSpeed && [...selSpeed.options].some((o) => o.value === speed)) selSpeed.value = speed;
     syncDestinationUI();
     syncSizeUI();
   }
@@ -523,6 +526,7 @@
       fd.append("corel_version", el("corel-select-version")?.value || "24");
       fd.append("size_preset", getEffectiveSizePreset());
       fd.append("vectorize_graphics", el("corel-chk-vectorize")?.checked ? "true" : "false");
+      fd.append("speed_mode", el("corel-select-speed")?.value || "fast");
       for (const item of state.pendingFiles) {
         fd.append("files", item.file, item.file.name || "imagen.png");
       }
@@ -625,6 +629,9 @@
     el("corel-select-size")?.addEventListener("change", (e) => {
       localStorage.setItem("lp_corel_size", e.target.value);
       syncSizeUI();
+    });
+    el("corel-select-speed")?.addEventListener("change", (e) => {
+      localStorage.setItem("lp_corel_speed", e.target.value);
     });
     el("corel-ancho-cm")?.addEventListener("input", syncSharedDimensions);
     el("corel-alto-cm")?.addEventListener("input", syncSharedDimensions);

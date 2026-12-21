@@ -445,6 +445,7 @@ def create_studio_request(
     corel_version: str = "24",  # "24" (CorelDRAW 2022) | "27" (CorelDRAW 2026) | "auto"
     size_preset: str = "auto",
     vectorize_graphics: bool = True,
+    speed_mode: str = "fast",  # "fast" (flash, 3-4 turns ~1-2 min) | "precise" (pro)
 ) -> dict[str, Any]:
     req_id = f"req_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
     req_dir = COREL_STUDIO_DIR / req_id
@@ -498,6 +499,30 @@ def create_studio_request(
         else ""
     )
 
+    is_fast = speed_mode != "precise"
+    model_tier = "flash" if is_fast else "pro"
+    speed_rules = (
+        "**MODO RÁPIDO OBLIGATORIO (PRESUPUESTO ESTRICTO: MÁXIMO 4 TURNOS · ~1–2 MINUTOS):**\n"
+        "- PROHIBIDO inspeccionar código fuente de librerías, listar 100 fuentes de Windows o generar tiras comparativas de fuentes.\n"
+        "- PROHIBIDO recortar hojitas, puntitos o adornos minúsculos: separa SOLO las **3 a 6 capas principales realmente útiles** (fondo limpio + sujeto/elementos clave + textos editables).\n"
+        "- PROHIBIDO hacer múltiples rondas de refinamiento o múltiples procesos de Python GPU: usa **1 SOLO comando `backend.ai_helpers pipeline`** para correr LaMa + SAM 2.1 + fondo limpio en un único arranque de PyTorch (~15–25s).\n"
+        "- Usa tipografías estándar instaladas en Windows según el estilo (ej. `Palatino Linotype` / `Georgia` / `Garamond` para serif, `Montserrat` / `Arial Black` / `Impact` para sans/comercial).\n\n"
+        "**FLUJO EXACTO EN 3–4 TURNOS:**\n"
+        f"1. **TURNO 1 (en paralelo):** `read_file` de la imagen adjunta + 1 comando sin PyTorch: `Set-Location D:\\programacionprueba\\edicionprueba; {GPU_PYTHON_EXE} -m backend.ai_helpers grid <img_in> <out_dir>\\_grid.jpg; {GPU_PYTHON_EXE} -m backend.ai_helpers ocr <img_in>`.\n"
+        f"2. **TURNO 2 (1 solo proceso GPU):** Mira `_grid.jpg` con `read_file` si hace falta, escribe `<out_dir>\\_plan.json` (`text_boxes` + máximo 3–5 `objects` principales) y ejecuta `{GPU_PYTHON_EXE} -m backend.ai_helpers pipeline <img_in> \"{output_dir}\" --plan-json \"<out_dir>\\_plan.json\"` (y si hay logos/adornos planos, vectorízalos en el mismo paso con `color_vector_tools vectorize`).\n"
+        f"3. **TURNO 3 (CorelDRAW + cierre en 1 solo script con `BypassSandbox: true`):** Ejecuta 1 script Python usando `CorelDesigner(corel_version='{corel_version}')` de `D:\\programacionprueba\\edicionprueba\\backend\\corel_studio.py` que importe `01_fondo_limpio.png`, las capas de `manifest.json` (`import_image` / `import_svg`), cree todos los textos artísticos editables (`add_text`), guarde `preview.png` y escriba `result.txt` en `{output_dir}`.\n"
+        "4. Detente inmediatamente al terminar (borra `_grid.jpg`, `_plan.json`, `_clean_notext.png` si no hacen falta)."
+        if is_fast
+        else (
+            "**Instrucciones de orquestación (Modo Máxima Precisión):**\n"
+            f"1. Lee `{GPU_TOOLBOX_DOC}` y las imágenes adjuntas con `read_file` en tu primer turno.\n"
+            f"2. NUNCA uses `python` a secas ni inspecciones código fuente de `layerd`/`sam2`. Usa `{GPU_PYTHON_EXE}` con `Set-Location D:\\programacionprueba\\edicionprueba` y `backend.ai_helpers` (`grid`, `ocr`, `pipeline`) para ejecutar LaMa + SAM 2.1 + fondo limpio en 1 solo proceso GPU.\n"
+            "3. Para vectorizar gráficos/adornos planos a curvas editables por color en CorelDRAW, usa `D:\\programacionprueba\\edicionprueba\\venv\\Scripts\\python.exe -m backend.color_vector_tools vectorize`.\n"
+            f"4. Si el destino es CorelDRAW, usa `CorelDesigner(corel_version='{corel_version}')` de `D:\\programacionprueba\\edicionprueba\\backend\\corel_studio.py` con `BypassSandbox: true`.\n"
+            f"5. OBLIGATORIO al terminar — guarda en `{output_dir}`: `result.txt`, `preview.png` y las capas generadas."
+        )
+    )
+
     prompt = (
         "El usuario envió este pedido desde **Letreros Pro — Estudio IA + CorelDRAW**.\n\n"
         f"**Pedido del usuario:**\n{message.strip()}\n\n"
@@ -506,24 +531,14 @@ def create_studio_request(
         f"**Carpeta de salida para la web:** `{output_dir}`"
         f"{vector_block}"
         f"{files_block}\n\n"
-        "**Instrucciones de orquestación rápida (4–6 turnos máximo):**\n"
-        f"1. Lee `{GPU_TOOLBOX_DOC}` y las imágenes adjuntas con `read_file` en tu primer turno.\n"
-        f"2. NUNCA uses `python` a secas ni inspecciones código fuente de `layerd`/`sam2`. Usa directamente `{GPU_PYTHON_EXE}` "
-        "con `Set-Location D:\\programacionprueba\\edicionprueba` y el módulo listo `backend.ai_helpers` (`grid`, `ocr`, `lama`, `sam2`, `fonts`) "
-        "para obtener coordenadas, limpiar textos/fondo con LaMa en GPU y recortar objetos RGBA con SAM 2.1 en una sola corrida.\n"
-        "3. Para vectorizar gráficos/adornos planos a curvas editables por color en CorelDRAW, usa `D:\\programacionprueba\\edicionprueba\\venv\\Scripts\\python.exe -m backend.color_vector_tools vectorize`.\n"
-        f"4. Si el destino es CorelDRAW, usa `CorelDesigner(corel_version='{corel_version}')` de `D:\\programacionprueba\\edicionprueba\\backend\\corel_studio.py` "
-        "ejecutando Python con `BypassSandbox: true` para armar el diseño en capas nativas (`import_svg` para vectores editables por color, `import_image` para capas fotográficas/texturizadas y `add_text` para texto artístico 100% editable).\n"
-        f"5. OBLIGATORIO al terminar — guarda en `{output_dir}`:\n"
-        "   - `result.txt`: resumen claro en español con las capas y elementos creados (esto marca el pedido como completado en la web).\n"
-        "   - Los PNGs/SVGs generados y una vista previa `preview.png` para mostrarla en la web."
+        f"{speed_rules}"
     )
 
     project_id = os.environ.get("ANTIGRAVITY_PROJECT_ID", "").strip()
     title_clean = " ".join(message.strip().split())[:48] or "Nuevo pedido CorelDRAW"
     rpc_body: dict[str, Any] = {
         "title": f"Corel IA: {title_clean}",
-        "model": "pro",
+        "model": model_tier,
         "tags": ["letreros-pro", "coreldraw", "design-studio"],
         "prompt": [{"text": prompt}],
     }
@@ -544,6 +559,7 @@ def create_studio_request(
         "corelVersion": corel_version,
         "sizePreset": size_preset,
         "vectorizeGraphics": bool(vectorize_graphics),
+        "speedMode": "fast" if is_fast else "precise",
         "conversationId": conv_id,
         "runState": run_state,
         "summary": "",

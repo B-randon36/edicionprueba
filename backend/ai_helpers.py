@@ -237,6 +237,157 @@ def segment_sam2(
     return manifest
 
 
+def run_pipeline(
+    image_path: str | Path,
+    out_dir: str | Path,
+    plan: dict[str, Any],
+    *,
+    device: str | None = None,
+) -> dict[str, Any]:
+    """
+    All-in-one single-process GPU pipeline (1 single PyTorch/CUDA startup):
+      1. Optional LaMa text removal (`text_boxes`) -> `clean_notext.png`
+      2. Optional SAM 2.1 multi-object segmentation (`objects`) -> `<id>.png` RGBA + `_union_mask.png`
+      3. Optional LaMa clean background (`clean_bg_after_objects`) -> `01_fondo_limpio.png`
+      4. Saves `manifest.json` with exact (x, y, w, h) coordinates ready for CorelDesigner.
+    """
+    import torch
+    from layerd.models.inpaint import build_inpaint
+    from transformers import Sam2Model, Sam2Processor
+
+    dev = device or ("cuda" if torch.cuda.is_available() else "cpu")
+    out_path = Path(out_dir)
+    out_path.mkdir(parents=True, exist_ok=True)
+
+    im = Image.open(image_path).convert("RGB")
+    arr = np.array(im, dtype=np.uint8)
+    h, w = arr.shape[:2]
+
+    text_boxes = plan.get("text_boxes") or []
+    objects_spec = plan.get("objects") or []
+    clean_bg = bool(plan.get("clean_bg_after_objects", True))
+    text_dilate = int(plan.get("text_dilate", 12))
+    obj_dilate = int(plan.get("obj_dilate", 16))
+
+    lama_model = None
+
+    def _get_lama():
+        nonlocal lama_model
+        if lama_model is None:
+            lama_model = build_inpaint("lama", device=dev)
+        return lama_model
+
+    # Step 1: Erase text boxes with LaMa
+    work_arr = arr.copy()
+    if text_boxes:
+        tmask = np.zeros((h, w), dtype=np.uint8)
+        for b in text_boxes:
+            x1, y1, x2, y2 = [int(round(v)) for v in b]
+            x1, y1 = max(0, x1), max(0, y1)
+            x2, y2 = min(w, x2), min(h, y2)
+            if x2 > x1 and y2 > y1:
+                tmask[y1:y2, x1:x2] = 255
+        if text_dilate > 0 and np.any(tmask > 0):
+            k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (text_dilate * 2 + 1, text_dilate * 2 + 1))
+            tmask = cv2.dilate(tmask, k, iterations=1)
+        if np.any(tmask > 0):
+            work_arr = _get_lama().infer(work_arr, tmask > 0)
+
+    clean_notext_im = Image.fromarray(work_arr, mode="RGB")
+    clean_notext_path = out_path / "_clean_notext.png"
+    clean_notext_im.save(clean_notext_path, format="PNG")
+
+    # Step 2: Segment all objects in ONE SAM 2.1 load
+    union_mask = np.zeros((h, w), dtype=np.uint8)
+    cutouts: list[dict[str, Any]] = []
+
+    if objects_spec:
+        processor = Sam2Processor.from_pretrained("facebook/sam2.1-hiera-small", local_files_only=True)
+        sam = Sam2Model.from_pretrained("facebook/sam2.1-hiera-small", local_files_only=True).to(dev, dtype=torch.float32)
+        sam.eval()
+        with torch.no_grad():
+            for idx, spec in enumerate(objects_spec):
+                oid = str(spec.get("id") or f"obj_{idx + 1:02d}")
+                pts = spec.get("points")
+                lbls = spec.get("labels")
+                box = spec.get("box")
+                feather = int(spec.get("feather_px", 1))
+
+                proc_kwargs: dict[str, Any] = {"images": clean_notext_im, "return_tensors": "pt"}
+                if pts:
+                    if not lbls:
+                        lbls = [1] * len(pts)
+                    proc_kwargs["input_points"] = [[[[float(p[0]), float(p[1])] for p in pts]]]
+                    proc_kwargs["input_labels"] = [[[int(v) for v in lbls]]]
+                if box:
+                    proc_kwargs["input_boxes"] = [[[float(box[0]), float(box[1]), float(box[2]), float(box[3])]]]
+
+                inputs = processor(**proc_kwargs).to(dev)
+                outputs = sam(**inputs, multimask_output=True)
+                logits_post = processor.post_process_masks(
+                    outputs.pred_masks.cpu(),
+                    inputs["original_sizes"].cpu(),
+                    binarize=False,
+                )[0][0]
+                scores = outputs.iou_scores.cpu().numpy()[0, 0]
+                best_idx = int(np.argmax(scores))
+                logits = logits_post[best_idx].numpy()
+                mask_bin = (logits > 0.0).astype(np.uint8) * 255
+
+                if not np.any(mask_bin > 0):
+                    cutouts.append({"id": oid, "empty": True})
+                    continue
+
+                union_mask = np.maximum(union_mask, mask_bin)
+                alpha = np.clip((logits + 0.6) / 2.2, 0.0, 1.0)
+                alpha = (alpha * 255.0).astype(np.uint8)
+                alpha[logits < -1.5] = 0
+                if feather > 0:
+                    k = feather * 2 + 1
+                    alpha = cv2.GaussianBlur(alpha, (k, k), 0.5)
+
+                ys, xs = np.where(alpha > 10)
+                x1, x2 = int(xs.min()), int(xs.max()) + 1
+                y1, y2 = int(ys.min()), int(ys.max()) + 1
+
+                rgba = np.dstack([work_arr[y1:y2, x1:x2], alpha[y1:y2, x1:x2]])
+                png_file = out_path / f"{oid}.png"
+                Image.fromarray(rgba, mode="RGBA").save(png_file, format="PNG")
+                cutouts.append(
+                    {
+                        "id": oid,
+                        "path": str(png_file.resolve()),
+                        "x": x1,
+                        "y": y1,
+                        "w": x2 - x1,
+                        "h": y2 - y1,
+                        "iou": round(float(scores[best_idx]), 3),
+                    }
+                )
+
+    # Step 3: Clean background behind cut objects using same LaMa instance
+    bg_arr = work_arr
+    if clean_bg and np.any(union_mask > 0):
+        omask = union_mask
+        if obj_dilate > 0:
+            k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (obj_dilate * 2 + 1, obj_dilate * 2 + 1))
+            omask = cv2.dilate(omask, k, iterations=1)
+        bg_arr = _get_lama().infer(work_arr, omask > 0)
+
+    bg_path = out_path / "01_fondo_limpio.png"
+    Image.fromarray(bg_arr, mode="RGB").save(bg_path, format="PNG")
+
+    manifest = {
+        "image_width": w,
+        "image_height": h,
+        "background_path": str(bg_path.resolve()),
+        "clean_notext_path": str(clean_notext_path.resolve()),
+        "cutouts": cutouts,
+    }
+    (out_path / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    return manifest
+
+
 def list_fonts(query: str = "") -> list[str]:
     import winreg
 
@@ -284,6 +435,11 @@ def main() -> None:
     p_s.add_argument("out_dir")
     p_s.add_argument("--spec-json", required=True)
 
+    p_p = sub.add_parser("pipeline")
+    p_p.add_argument("image")
+    p_p.add_argument("out_dir")
+    p_p.add_argument("--plan-json", required=True)
+
     p_f = sub.add_parser("fonts")
     p_f.add_argument("--query", default="")
 
@@ -303,6 +459,9 @@ def main() -> None:
     elif args.cmd == "sam2":
         spec = json.loads(Path(args.spec_json).read_text(encoding="utf-8-sig"))
         print(json.dumps(segment_sam2(args.image, args.out_dir, spec), ensure_ascii=False))
+    elif args.cmd == "pipeline":
+        plan = json.loads(Path(args.plan_json).read_text(encoding="utf-8-sig"))
+        print(json.dumps(run_pipeline(args.image, args.out_dir, plan), ensure_ascii=False))
     elif args.cmd == "fonts":
         print(json.dumps(list_fonts(args.query), ensure_ascii=False))
 

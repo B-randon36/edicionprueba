@@ -570,6 +570,7 @@ async def api_corel_studio_create(
     corel_version: str = Form("24"),
     size_preset: str = Form("auto"),
     vectorize_graphics: bool = Form(True),
+    speed_mode: str = Form("fast"),
     files: List[UploadFile] = File(default=[]),
 ) -> Dict[str, Any]:
     clean_msg = (message or "").strip()
@@ -590,6 +591,7 @@ async def api_corel_studio_create(
     valid_destinations = {"coreldraw_new", "coreldraw_active", "layers_png"}
     dest = destination if destination in valid_destinations else "coreldraw_new"
     cver = corel_version if corel_version in {"24", "27", "auto"} else "24"
+    smode = "precise" if speed_mode == "precise" else "fast"
 
     try:
         return await asyncio.to_thread(
@@ -600,6 +602,7 @@ async def api_corel_studio_create(
             corel_version=cver,
             size_preset=size_preset or "auto",
             vectorize_graphics=vectorize_graphics,
+            speed_mode=smode,
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
