@@ -290,7 +290,8 @@ class CorelDesigner:
     ) -> Any:
         target_layer = layer or self.doc.ActiveLayer
         cx, cy, cw, ch = self._px_box_to_corel_mm(x_px, y_px, w_px, h_px)
-        r = max(0, min(100, int(radius_pct)))
+        max_r = max(0.0, min(cw, ch) / 2.0 - 0.01)
+        r = (max(0.0, min(100.0, float(radius_pct))) / 100.0) * max_r
         shape = target_layer.CreateRectangle2(cx, cy, cw, ch, r, r, r, r)
         if fill_hex:
             shape.Fill.ApplyUniformFill(self._color(fill_hex))
