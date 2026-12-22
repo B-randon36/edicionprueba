@@ -96,11 +96,7 @@
         setPill(el("corel-pill-app"), false, "CorelDRAW no detectado");
       }
 
-      if (corel.antigravity_connected) {
-        setPill(el("corel-pill-agent"), true, "Antigravity conectado");
-      } else {
-        setPill(el("corel-pill-agent"), false, "Antigravity sin puente");
-      }
+      updateBridgeUI(corel);
 
       if (Array.isArray(data.tools) && data.tools.length) {
         const chips = el("corel-tool-chips");
@@ -119,6 +115,97 @@
     } catch (err) {
       console.error("Corel Studio status error:", err);
     }
+  }
+
+  function updateBridgeUI(corel) {
+    const connected = Boolean(corel.antigravity_connected ?? corel.connected);
+    const appRunning = Boolean(corel.antigravity_app_running ?? corel.app_running);
+    const appInstalled = Boolean(corel.antigravity_app_installed ?? corel.app_installed ?? true);
+    const banner = el("corel-bridge-banner");
+    const bannerTitle = el("corel-bridge-banner-title");
+    const bannerText = el("corel-bridge-banner-text");
+    const btnOpen = el("corel-btn-open-agy");
+    const btnCopy = el("corel-btn-copy-agy-cmd");
+
+    if (connected) {
+      setPill(el("corel-pill-agent"), true, "Antigravity conectado");
+      banner?.classList.add("hidden");
+      return;
+    }
+
+    if (!appRunning) {
+      setPill(el("corel-pill-agent"), false, "Abrir Antigravity");
+      if (bannerTitle) bannerTitle.textContent = "Se necesita abrir la aplicación de Antigravity";
+      if (bannerText) {
+        bannerText.textContent =
+          "Para enviar pedidos de diseño y desglose en la Pestaña 1, abre Antigravity y luego pulsa «Sincronizar puente». (Las pestañas 2 y 3 funcionan sin Antigravity).";
+      }
+      btnOpen?.classList.toggle("hidden", !appInstalled);
+      btnCopy?.classList.add("hidden");
+    } else {
+      setPill(el("corel-pill-agent"), false, "Antigravity sin puente");
+      if (bannerTitle) bannerTitle.textContent = "Antigravity está abierto, pero el puente aún no está enlazado";
+      if (bannerText) {
+        bannerText.textContent =
+          "El servidor se abrió desde el Escritorio. Pide en Antigravity «Inicia DEYsign pro con el puente activo» y luego pulsa «Sincronizar puente».";
+      }
+      btnOpen?.classList.add("hidden");
+      btnCopy?.classList.remove("hidden");
+    }
+    banner?.classList.remove("hidden");
+  }
+
+  async function handleSyncBridge() {
+    const btns = [el("corel-btn-sync-bridge"), el("corel-btn-banner-sync")].filter(Boolean);
+    btns.forEach((b) => {
+      b.disabled = true;
+      const lbl = b.querySelector(".sync-label");
+      if (lbl) lbl.textContent = "Sincronizando...";
+    });
+    try {
+      const resp = await fetch("/api/corel-studio/sync-bridge", { method: "POST" });
+      const data = await resp.json();
+      updateBridgeUI(data);
+      await fetchStatus();
+      if (data.connected) {
+        window.mostrarAviso?.("✓ Puente con Antigravity sincronizado y conectado.", "ok");
+      } else if (data.bridge_state === "app_closed") {
+        window.mostrarAviso?.("Abre la aplicación de Antigravity primero y vuelve a sincronizar.", "aviso");
+      } else {
+        window.mostrarAviso?.(data.message || "Puente aún no activo.", "aviso");
+      }
+    } catch (err) {
+      window.mostrarAviso?.("No se pudo comprobar el puente con Antigravity.", "error");
+    } finally {
+      btns.forEach((b) => {
+        b.disabled = false;
+        const lbl = b.querySelector(".sync-label");
+        if (lbl) lbl.textContent = "Sincronizar puente";
+      });
+    }
+  }
+
+  async function handleOpenAntigravity() {
+    const btn = el("corel-btn-open-agy");
+    if (btn) btn.disabled = true;
+    try {
+      const resp = await fetch("/api/corel-studio/open-antigravity", { method: "POST" });
+      const data = await resp.json();
+      window.mostrarAviso?.(data.message || "Abriendo Antigravity...", data.ok ? "ok" : "error");
+      setTimeout(() => fetchStatus(), 3500);
+    } catch (err) {
+      window.mostrarAviso?.("No se pudo iniciar Antigravity.", "error");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function handleCopyAntigravityCommand() {
+    const cmdText = "Inicia el servidor de DEYsign pro con el puente activo";
+    navigator.clipboard?.writeText(cmdText).then(
+      () => window.mostrarAviso?.("Orden copiada. Pégala en Antigravity y luego pulsa «Sincronizar puente».", "ok"),
+      () => window.mostrarAviso?.(`Pide en Antigravity: "${cmdText}"`, "aviso")
+    );
   }
 
   function syncDestinationUI() {
@@ -688,6 +775,10 @@
       fetchStatus();
       fetchRequests(false);
     });
+    el("corel-btn-sync-bridge")?.addEventListener("click", handleSyncBridge);
+    el("corel-btn-banner-sync")?.addEventListener("click", handleSyncBridge);
+    el("corel-btn-open-agy")?.addEventListener("click", handleOpenAntigravity);
+    el("corel-btn-copy-agy-cmd")?.addEventListener("click", handleCopyAntigravityCommand);
 
     el("corel-chat-feed")?.addEventListener("click", (e) => {
       const del = e.target.closest("[data-delete-id]");

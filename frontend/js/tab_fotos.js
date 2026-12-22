@@ -58,7 +58,7 @@
     iniciar({ titulo, subtitulo, segundosEstimados = 15, etapas = [] }) {
       clearInterval(timerProgreso);
       inicioTs = Date.now();
-      document.title = "Procesando... - Letreros Pro";
+      document.title = "Procesando... - DEYsign pro";
 
       const panelCarga = document.getElementById("panel-carga-proceso");
       const panelExito = document.getElementById("panel-terminado-exito");
@@ -118,7 +118,7 @@
       panelLocal?.classList.remove("hidden");
       panelExito?.classList.remove("hidden");
 
-      document.title = "(LISTO) ¡Ya terminó! - Letreros Pro";
+      document.title = "(LISTO) ¡Ya terminó! - DEYsign pro";
       sonarCampanaSuaveExito();
       panelExito?.scrollIntoView({ behavior: "smooth", block: "center" });
     },
@@ -207,7 +207,7 @@
       panelIA?.classList.remove("hidden");
       panelExito?.classList.remove("hidden");
 
-      document.title = "(LISTO) ¡Ya terminó! - Letreros Pro";
+      document.title = "(LISTO) ¡Ya terminó! - DEYsign pro";
       sonarCampanaSuaveExito();
       panelExito?.scrollIntoView({ behavior: "smooth", block: "center" });
     },

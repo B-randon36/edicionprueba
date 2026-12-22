@@ -1,4 +1,4 @@
-﻿# Crea el acceso directo "DEYsing pro" en el Escritorio de Windows
+﻿# Crea el acceso directo "DEYsign pro" en el Escritorio de Windows (y limpia el nombre anterior si existía)
 $ErrorActionPreference = "Stop"
 
 $desktop = [Environment]::GetFolderPath("Desktop")
@@ -6,7 +6,12 @@ if (-not $desktop -or -not (Test-Path $desktop)) {
     $desktop = Join-Path $env:USERPROFILE "Desktop"
 }
 
-$shortcutPath = Join-Path $desktop "DEYsing pro.lnk"
+$oldShortcut  = Join-Path $desktop "DEYsing pro.lnk"
+if (Test-Path $oldShortcut) {
+    Remove-Item $oldShortcut -Force -ErrorAction SilentlyContinue
+}
+
+$shortcutPath = Join-Path $desktop "DEYsign pro.lnk"
 $vbsPath      = "D:\programacionprueba\edicionprueba\launcher\launch_deysing_pro.vbs"
 $icoPath      = "D:\programacionprueba\edicionprueba\launcher\deysing_pro.ico"
 $workDir      = "D:\programacionprueba\edicionprueba"
@@ -16,7 +21,7 @@ $sc  = $wsh.CreateShortcut($shortcutPath)
 $sc.TargetPath       = "$env:SystemRoot\System32\wscript.exe"
 $sc.Arguments        = "`"$vbsPath`""
 $sc.WorkingDirectory = $workDir
-$sc.Description      = "DEYsing pro — Estudio IA, Upscayl GPU y CorelDRAW"
+$sc.Description      = "DEYsign pro — Estudio IA, Upscayl GPU y CorelDRAW"
 if (Test-Path $icoPath) {
     $sc.IconLocation = "$icoPath,0"
 }

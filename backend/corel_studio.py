@@ -90,15 +90,111 @@ def _detect_gpu_info() -> dict[str, Any]:
     return info
 
 
+def _is_antigravity_app_installed() -> Path | None:
+    local_app = os.environ.get("LOCALAPPDATA", "")
+    candidates = [
+        Path(local_app) / "Programs" / "Antigravity" / "Antigravity.exe" if local_app else None,
+        Path(r"C:\Program Files\Antigravity\Antigravity.exe"),
+    ]
+    for c in candidates:
+        if c and c.is_file():
+            return c
+    return None
+
+
+def _is_antigravity_app_running() -> bool:
+    try:
+        proc = subprocess.run(
+            ["tasklist", "/FI", "IMAGENAME eq Antigravity.exe", "/NH"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+        )
+        return "antigravity.exe" in (proc.stdout or "").lower()
+    except Exception:
+        return False
+
+
+def _ping_antigravity_bridge() -> bool:
+    ls_addr = os.environ.get("ANTIGRAVITY_LS_ADDRESS", "").strip()
+    csrf = os.environ.get("ANTIGRAVITY_CSRF_TOKEN", "").strip()
+    if not ls_addr or not csrf:
+        return False
+    try:
+        _call_antigravity_rpc("ListConversations", {"pageSize": 1}, timeout=2)
+        return True
+    except Exception:
+        return False
+
+
+def launch_antigravity_app() -> dict[str, Any]:
+    """Abre la aplicación de escritorio de Antigravity si está instalada."""
+    if _is_antigravity_app_running():
+        return {"ok": True, "already_running": True, "message": "La aplicación Antigravity ya está abierta."}
+    exe = _is_antigravity_app_installed()
+    if not exe:
+        return {
+            "ok": False,
+            "already_running": False,
+            "message": "No se encontró Antigravity.exe instalado en este equipo.",
+        }
+    try:
+        subprocess.Popen([str(exe)], cwd=str(exe.parent))
+        return {
+            "ok": True,
+            "already_running": False,
+            "message": "Abriendo la aplicación Antigravity... espera unos segundos y pulsa Sincronizar puente.",
+        }
+    except Exception as exc:
+        return {"ok": False, "already_running": False, "message": f"No se pudo abrir Antigravity: {exc}"}
+
+
+def sync_antigravity_bridge() -> dict[str, Any]:
+    """Comprueba en vivo el puente con Antigravity y el estado de la app de escritorio."""
+    connected = _ping_antigravity_bridge()
+    app_running = _is_antigravity_app_running()
+    app_installed = _is_antigravity_app_installed() is not None
+
+    if connected:
+        state = "connected"
+        message = "Puente con Antigravity sincronizado y listo para trabajar en CorelDRAW."
+    elif not app_running:
+        state = "app_closed"
+        message = "Antigravity está cerrado. Abre la aplicación de Antigravity y vuelve a pulsar «Sincronizar puente»."
+    else:
+        state = "needs_antigravity_server"
+        message = (
+            "Antigravity está abierto, pero el servidor local se inició desde el Escritorio sin credenciales de sesión. "
+            "Para activar el puente, pide en Antigravity: «Inicia DEYsign pro con el puente activo» y luego pulsa «Sincronizar puente»."
+        )
+
+    return {
+        "ok": True,
+        "connected": connected,
+        "app_running": app_running,
+        "app_installed": app_installed,
+        "bridge_state": state,
+        "message": message,
+    }
+
+
 def get_corel_studio_status() -> dict[str, Any]:
     """Check installed CorelDRAW COM versions, GPU toolbox readiness, and Antigravity bridge."""
+    bridge_ok = _ping_antigravity_bridge()
+    app_running = _is_antigravity_app_running()
+    app_installed = _is_antigravity_app_installed() is not None
     corel: dict[str, Any] = {
         "installed": False,
         "versions_available": [],
         "running": False,
         "active_version": None,
-        "antigravity_connected": bool(
-            os.environ.get("ANTIGRAVITY_LS_ADDRESS") and os.environ.get("ANTIGRAVITY_CSRF_TOKEN")
+        "antigravity_connected": bridge_ok,
+        "antigravity_app_running": app_running,
+        "antigravity_app_installed": app_installed,
+        "bridge_state": (
+            "connected"
+            if bridge_ok
+            else ("app_closed" if not app_running else "needs_antigravity_server")
         ),
     }
     try:

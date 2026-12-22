@@ -1,4 +1,4 @@
-﻿# Lanzador automático de DEYsing pro (Asistente de Taller - Letreros Pro)
+﻿# Lanzador automático de DEYsign pro (Asistente de Taller - CorelDRAW)
 # Inicia servicios locales necesarios en segundo plano, espera a que la web responda
 # y abre la aplicación en modo ventana limpia (Chrome / Edge App Mode).
 
@@ -110,13 +110,13 @@ function Open-DeysingApp([string]$Url) {
         return
     }
 
-    # Forzar el ícono oficial DEYsing pro en la barra de título y en la barra de tareas de Windows
-    Set-AppWindowIcon -TitleMatch "DEYsing pro" -IconPath $icoPath -WaitMs 9000
+    # Forzar el ícono oficial DEYsign pro en la barra de título y en la barra de tareas de Windows
+    Set-AppWindowIcon -TitleMatch "DEYsign pro" -IconPath $icoPath -WaitMs 9000
 }
 
 function Show-Splash([string]$StatusText) {
     $form = New-Object System.Windows.Forms.Form
-    $form.Text = "DEYsing pro"
+    $form.Text = "DEYsign pro"
     $form.Size = New-Object System.Drawing.Size(390, 155)
     $form.StartPosition = "CenterScreen"
     $form.FormBorderStyle = "None"
@@ -133,7 +133,7 @@ function Show-Splash([string]$StatusText) {
     $inner.BackColor = [System.Drawing.Color]::FromArgb(15, 23, 42)
 
     $title = New-Object System.Windows.Forms.Label
-    $title.Text = "DEYsing pro"
+    $title.Text = "DEYsign pro"
     $title.Font = New-Object System.Drawing.Font("Segoe UI", 20, [System.Drawing.FontStyle]::Bold)
     $title.ForeColor = [System.Drawing.Color]::White
     $title.AutoSize = $false
@@ -174,8 +174,8 @@ if (Test-UrlReady -Url $HealthUrl -TimeoutSec 2) {
 # 2. Verificar entorno Python del proyecto
 if (-not (Test-Path $VenvPy)) {
     [System.Windows.Forms.MessageBox]::Show(
-        "No se encontró el entorno virtual de DEYsing pro en:`n$VenvPy",
-        "DEYsing pro — Error de inicio",
+        "No se encontró el entorno virtual de DEYsign pro en:`n$VenvPy",
+        "DEYsign pro — Error de inicio",
         [System.Windows.Forms.MessageBoxButtons]::OK,
         [System.Windows.Forms.MessageBoxIcon]::Error
     ) | Out-Null
@@ -241,8 +241,8 @@ try {
         Open-DeysingApp -Url $BaseUrl
     } else {
         [System.Windows.Forms.MessageBox]::Show(
-            "DEYsing pro tardó demasiado en iniciar.`nRevisa el registro en:`n$LogErr",
-            "DEYsing pro — No respondió el servidor",
+            "DEYsign pro tardó demasiado en iniciar.`nRevisa el registro en:`n$LogErr",
+            "DEYsign pro — No respondió el servidor",
             [System.Windows.Forms.MessageBoxButtons]::OK,
             [System.Windows.Forms.MessageBoxIcon]::Warning
         ) | Out-Null

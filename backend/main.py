@@ -26,7 +26,9 @@ from backend.corel_studio import (
     create_studio_request,
     get_corel_studio_status,
     hydrate_studio_request,
+    launch_antigravity_app,
     list_studio_requests,
+    sync_antigravity_bridge,
 )
 from backend.database import (
     init_db,
@@ -567,6 +569,16 @@ def _safe_corel_subpath(base_dir: Path, rel_path: str) -> Path:
 @app.get("/api/corel-studio/status")
 async def api_corel_studio_status() -> Dict[str, Any]:
     return await asyncio.to_thread(get_corel_studio_status)
+
+
+@app.post("/api/corel-studio/sync-bridge")
+async def api_corel_studio_sync_bridge() -> Dict[str, Any]:
+    return await asyncio.to_thread(sync_antigravity_bridge)
+
+
+@app.post("/api/corel-studio/open-antigravity")
+async def api_corel_studio_open_antigravity() -> Dict[str, Any]:
+    return await asyncio.to_thread(launch_antigravity_app)
 
 
 @app.get("/api/corel-studio/requests")
