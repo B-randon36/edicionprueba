@@ -673,6 +673,14 @@ if FRONTEND_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
 
 
+@app.get("/favicon.ico", include_in_schema=False)
+def serve_favicon():
+    ico_path = FRONTEND_DIR / "favicon.ico"
+    if not ico_path.exists():
+        raise HTTPException(status_code=404, detail="Favicon no encontrado")
+    return FileResponse(str(ico_path), media_type="image/x-icon")
+
+
 @app.get("/")
 def serve_index():
     index_path = FRONTEND_DIR / "index.html"

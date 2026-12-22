@@ -1,0 +1,16 @@
+{
+  "name": "DEYsing pro",
+  "short_name": "DEYsing pro",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#1d4ed8",
+  "icons": [
+    {
+      "src": "/static/img/deysing_pro_icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
