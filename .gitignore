@@ -36,3 +36,6 @@ Thumbs.db
 # Binarios y modelos pesados de Upscayl NCNN (se descargan con: python -m backend.upscayl_engine setup)
 backend/upscayl/*
 !backend/upscayl/.gitkeep
+
+# Logs del lanzador local DEYsing pro
+logs/
