@@ -22,4 +22,15 @@ if (Test-Path $icoPath) {
 }
 $sc.Save()
 
+# Notificar a Windows Explorer para refrescar el ícono del Escritorio de inmediato
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public class ShellIconRefresher {
+    [DllImport("shell32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+    public static extern void SHChangeNotify(int wEventId, int uFlags, IntPtr dwItem1, IntPtr dwItem2);
+}
+"@
+[ShellIconRefresher]::SHChangeNotify(0x08000000, 0x0000, [IntPtr]::Zero, [IntPtr]::Zero)
+
 Write-Output "SHORTCUT_CREATED=$shortcutPath"
