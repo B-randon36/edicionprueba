@@ -24,7 +24,60 @@ function Test-UrlReady([string]$Url, [int]$TimeoutSec = 2) {
     }
 }
 
+function Set-AppWindowIcon([string]$TitleMatch, [string]$IconPath, [int]$WaitMs = 9000) {
+    if (-not (Test-Path $IconPath)) { return }
+    Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public class DeyWindowIcon {
+    public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+    [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr LoadImage(IntPtr hInst, string lpszName, uint uType, int cxDesired, int cyDesired, uint fuLoad);
+
+    public static bool Apply(string needle, string icoPath) {
+        IntPtr hBig   = LoadImage(IntPtr.Zero, icoPath, 1, 256, 256, 0x0010);
+        IntPtr hSmall = LoadImage(IntPtr.Zero, icoPath, 1, 32,  32,  0x0010);
+        if (hBig == IntPtr.Zero && hSmall == IntPtr.Zero) return false;
+        bool applied = false;
+        EnumWindows((hWnd, lParam) => {
+            if (!IsWindowVisible(hWnd)) return true;
+            var sb = new StringBuilder(256);
+            GetWindowText(hWnd, sb, sb.Capacity);
+            string title = sb.ToString();
+            if (title.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0) {
+                if (hSmall != IntPtr.Zero) SendMessage(hWnd, 0x0080, (IntPtr)0, hSmall);
+                if (hBig   != IntPtr.Zero) SendMessage(hWnd, 0x0080, (IntPtr)1, hBig);
+                applied = true;
+            }
+            return true;
+        }, IntPtr.Zero);
+        return applied;
+    }
+}
+"@ -ErrorAction SilentlyContinue
+
+    $steps = [math]::Max(1, [int]($WaitMs / 350))
+    for ($i = 0; $i -lt $steps; $i++) {
+        Start-Sleep -Milliseconds 350
+        if ([DeyWindowIcon]::Apply($TitleMatch, $IconPath)) {
+            # Re-aplicar una vez más tras 1.2s por si Chrome sobrescribe al terminar de cargar la página
+            Start-Sleep -Milliseconds 1200
+            [DeyWindowIcon]::Apply($TitleMatch, $IconPath) | Out-Null
+            return
+        }
+    }
+}
+
 function Open-DeysingApp([string]$Url) {
+    $icoPath     = Join-Path $AppDir "launcher\deysing_pro.ico"
+    $profileDir  = Join-Path $AppDir "launcher\app_profile"
+    New-Item -ItemType Directory -Force -Path $profileDir | Out-Null
+
+    $launched = $false
     $chromePaths = @(
         "C:\Program Files\Google\Chrome\Application\chrome.exe",
         "C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
@@ -32,23 +85,33 @@ function Open-DeysingApp([string]$Url) {
     )
     foreach ($cp in $chromePaths) {
         if ($cp -and (Test-Path $cp)) {
-            Start-Process -FilePath $cp -ArgumentList "--app=$Url", "--start-maximized"
-            return
+            Start-Process -FilePath $cp -ArgumentList "--app=$Url", "--user-data-dir=$profileDir", "--start-maximized", "--no-first-run", "--no-default-browser-check"
+            $launched = $true
+            break
         }
     }
 
-    $edgePaths = @(
-        "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-        "C:\Program Files\Microsoft\Edge\Application\msedge.exe"
-    )
-    foreach ($ep in $edgePaths) {
-        if ($ep -and (Test-Path $ep)) {
-            Start-Process -FilePath $ep -ArgumentList "--app=$Url", "--start-maximized"
-            return
+    if (-not $launched) {
+        $edgePaths = @(
+            "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            "C:\Program Files\Microsoft\Edge\Application\msedge.exe"
+        )
+        foreach ($ep in $edgePaths) {
+            if ($ep -and (Test-Path $ep)) {
+                Start-Process -FilePath $ep -ArgumentList "--app=$Url", "--user-data-dir=$profileDir", "--start-maximized", "--no-first-run"
+                $launched = $true
+                break
+            }
         }
     }
 
-    Start-Process $Url
+    if (-not $launched) {
+        Start-Process $Url
+        return
+    }
+
+    # Forzar el ícono oficial DEYsing pro en la barra de título y en la barra de tareas de Windows
+    Set-AppWindowIcon -TitleMatch "DEYsing pro" -IconPath $icoPath -WaitMs 9000
 }
 
 function Show-Splash([string]$StatusText) {

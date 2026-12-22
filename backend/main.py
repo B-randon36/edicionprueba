@@ -678,7 +678,11 @@ def serve_favicon():
     ico_path = FRONTEND_DIR / "favicon.ico"
     if not ico_path.exists():
         raise HTTPException(status_code=404, detail="Favicon no encontrado")
-    return FileResponse(str(ico_path), media_type="image/x-icon")
+    return FileResponse(
+        str(ico_path),
+        media_type="image/x-icon",
+        headers={"Cache-Control": "no-cache, must-revalidate"},
+    )
 
 
 @app.get("/")
@@ -686,4 +690,7 @@ def serve_index():
     index_path = FRONTEND_DIR / "index.html"
     if not index_path.exists():
         return JSONResponse({"mensaje": "Frontend aún no inicializado"}, status_code=200)
-    return FileResponse(str(index_path))
+    return FileResponse(
+        str(index_path),
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache"},
+    )

@@ -37,5 +37,6 @@ Thumbs.db
 backend/upscayl/*
 !backend/upscayl/.gitkeep
 
-# Logs del lanzador local DEYsing pro
+# Logs y perfil temporal de ventana app del lanzador local DEYsing pro
 logs/
+launcher/app_profile/
