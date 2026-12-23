@@ -165,7 +165,7 @@ def sync_antigravity_bridge() -> dict[str, Any]:
         state = "needs_antigravity_server"
         message = (
             "Antigravity está abierto, pero el servidor local se inició desde el Escritorio sin credenciales de sesión. "
-            "Para activar el puente, pide en Antigravity: «Inicia DEYsign pro con el puente activo» y luego pulsa «Sincronizar puente»."
+            "Escribe «/deysign» en Antigravity (~4 s) y luego pulsa «Sincronizar puente»."
         )
 
     return {

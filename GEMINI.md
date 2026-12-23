@@ -13,3 +13,4 @@ description: Estándar obligatorio de calidad para desglose en capas y armado en
    - **Siempre** inspecciona los recortes clave con `read_file` antes de importarlos a CorelDRAW y corrige cualquier mordida o borde sucio.
 3. **Entorno GPU:** usa `D:\programacionprueba\.venv\Scripts\python.exe` con `backend.ai_helpers` (`grid`, `ocr`, `pipeline`, `blend-bg`) y nunca `python` a secas.
 4. **CorelDRAW:** usa `CorelDesigner` de `backend/corel_studio.py` con `BypassSandbox: true`, respetando `corel_version` (`24` = CorelDRAW 2022, `27` = CorelDRAW 2026) y guardando siempre `output/result.txt` y `output/preview.png`.
+5. **Inicio ultrarrápido de DEYsign pro con puente:** ante `/deysign` o `"inicia DEYsign pro"`, NO leas archivos: ejecuta directamente `powershell.exe -NoProfile -ExecutionPolicy Bypass -File D:\programacionprueba\edicionprueba\launcher\run_bridge_server.ps1` (`BypassSandbox: true`, `IsDaemon: true`, `WaitMsBeforeAsync: 4000`).

@@ -166,7 +166,7 @@
       if (bannerTitle) bannerTitle.textContent = "Antigravity está abierto, pero el puente aún no está enlazado";
       if (bannerText) {
         bannerText.textContent =
-          "El servidor se abrió desde el Escritorio. Pide en Antigravity «Inicia el servidor de DEYsign pro con el puente activo» y luego pulsa «Sincronizar puente».";
+          "El servidor se abrió desde el Escritorio. Escribe /deysign en Antigravity (~4 s) y luego pulsa «Sincronizar puente».";
       }
       btnOpen?.classList.add("hidden");
       btnCopy?.classList.remove("hidden");
@@ -237,7 +237,7 @@
   }
 
   function handleCopyAntigravityCommand(triggerBtn) {
-    const cmdText = "Inicia el servidor de DEYsign pro con el puente activo";
+    const cmdText = "/deysign";
     const flashCopied = () => {
       if (triggerBtn && triggerBtn.id === "corel-modal-copy-cmd") {
         const orig = triggerBtn.textContent;
@@ -250,14 +250,14 @@
           triggerBtn.classList.add("bg-slate-900", "hover:bg-slate-800");
         }, 2500);
       }
-      window.mostrarAviso?.("✓ Mensaje copiado. Pégalo en el chat de Antigravity y presiona Enter.", "ok");
+      window.mostrarAviso?.("✓ Copiado «/deysign». Pégalo en Antigravity, presiona Enter y luego sincroniza.", "ok");
     };
     if (navigator.clipboard?.writeText) {
       navigator.clipboard.writeText(cmdText).then(flashCopied, () => {
-        window.mostrarAviso?.(`Pide en Antigravity: "${cmdText}"`, "aviso");
+        window.mostrarAviso?.(`Escribe en Antigravity: "${cmdText}"`, "aviso");
       });
     } else {
-      window.mostrarAviso?.(`Pide en Antigravity: "${cmdText}"`, "aviso");
+      window.mostrarAviso?.(`Escribe en Antigravity: "${cmdText}"`, "aviso");
     }
   }
 
