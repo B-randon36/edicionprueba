@@ -642,6 +642,21 @@ async def api_corel_studio_create(
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
+@app.delete("/api/corel-studio/requests")
+async def api_corel_studio_clear_all() -> Dict[str, Any]:
+    def _clear() -> int:
+        removed = 0
+        if COREL_STUDIO_DIR.exists():
+            for child in list(COREL_STUDIO_DIR.iterdir()):
+                if child.is_dir() and _CORE_REQ_ID_RE.match(child.name):
+                    shutil.rmtree(child, ignore_errors=True)
+                    removed += 1
+        return removed
+
+    count = await asyncio.to_thread(_clear)
+    return {"ok": True, "deleted_count": count}
+
+
 @app.delete("/api/corel-studio/requests/{req_id}")
 async def api_corel_studio_delete(req_id: str) -> Dict[str, Any]:
     req_dir = _safe_corel_req_dir(req_id)

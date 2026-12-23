@@ -12,6 +12,8 @@
     pollTimer: null,
     lastSig: "",
     activeIdsSeenRunning: new Set(),
+    modalDismissedManually: false,
+    lastBridgeInfo: null,
   };
 
   const DEST_LABELS = {
@@ -117,7 +119,8 @@
     }
   }
 
-  function updateBridgeUI(corel) {
+  function updateBridgeUI(corel, forceShowModal = false) {
+    state.lastBridgeInfo = corel;
     const connected = Boolean(corel.antigravity_connected ?? corel.connected);
     const appRunning = Boolean(corel.antigravity_app_running ?? corel.app_running);
     const appInstalled = Boolean(corel.antigravity_app_installed ?? corel.app_installed ?? true);
@@ -126,10 +129,17 @@
     const bannerText = el("corel-bridge-banner-text");
     const btnOpen = el("corel-btn-open-agy");
     const btnCopy = el("corel-btn-copy-agy-cmd");
+    const modal = el("corel-bridge-modal");
+    const modalPill = el("corel-modal-live-pill");
+    const modalLiveText = el("corel-modal-live-text");
+    const step1Done = el("corel-modal-step1-done");
+    const modalOpenBtn = el("corel-modal-open-agy");
 
     if (connected) {
       setPill(el("corel-pill-agent"), true, "Antigravity conectado");
       banner?.classList.add("hidden");
+      modal?.classList.add("hidden");
+      state.modalDismissedManually = false;
       return;
     }
 
@@ -142,21 +152,47 @@
       }
       btnOpen?.classList.toggle("hidden", !appInstalled);
       btnCopy?.classList.add("hidden");
+
+      if (modalPill) {
+        modalPill.className = "px-4 py-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-900 flex items-center gap-2";
+      }
+      if (modalLiveText) {
+        modalLiveText.textContent = "Estado actual: La aplicación Antigravity está cerrada. Empieza por el Paso 1.";
+      }
+      step1Done?.classList.add("hidden");
+      modalOpenBtn?.classList.toggle("hidden", !appInstalled);
     } else {
       setPill(el("corel-pill-agent"), false, "Antigravity sin puente");
       if (bannerTitle) bannerTitle.textContent = "Antigravity está abierto, pero el puente aún no está enlazado";
       if (bannerText) {
         bannerText.textContent =
-          "El servidor se abrió desde el Escritorio. Pide en Antigravity «Inicia DEYsign pro con el puente activo» y luego pulsa «Sincronizar puente».";
+          "El servidor se abrió desde el Escritorio. Pide en Antigravity «Inicia el servidor de DEYsign pro con el puente activo» y luego pulsa «Sincronizar puente».";
       }
       btnOpen?.classList.add("hidden");
       btnCopy?.classList.remove("hidden");
+
+      if (modalPill) {
+        modalPill.className = "px-4 py-2.5 rounded-2xl bg-sky-50 border border-sky-200 text-xs font-bold text-sky-900 flex items-center gap-2";
+      }
+      if (modalLiveText) {
+        modalLiveText.textContent = "Estado actual: ¡Antigravity ya está abierto! Solo sigue el Paso 2 y el Paso 3.";
+      }
+      step1Done?.classList.remove("hidden");
+      modalOpenBtn?.classList.add("hidden");
     }
+
     banner?.classList.remove("hidden");
+    if (forceShowModal || !state.modalDismissedManually) {
+      modal?.classList.remove("hidden");
+    }
   }
 
   async function handleSyncBridge() {
-    const btns = [el("corel-btn-sync-bridge"), el("corel-btn-banner-sync")].filter(Boolean);
+    const btns = [
+      el("corel-btn-sync-bridge"),
+      el("corel-btn-banner-sync"),
+      el("corel-modal-sync"),
+    ].filter(Boolean);
     btns.forEach((b) => {
       b.disabled = true;
       const lbl = b.querySelector(".sync-label");
@@ -168,11 +204,11 @@
       updateBridgeUI(data);
       await fetchStatus();
       if (data.connected) {
-        window.mostrarAviso?.("✓ Puente con Antigravity sincronizado y conectado.", "ok");
+        window.mostrarAviso?.("✓ ¡Puente con Antigravity conectado! Ya puedes diseñar en CorelDRAW.", "ok");
       } else if (data.bridge_state === "app_closed") {
-        window.mostrarAviso?.("Abre la aplicación de Antigravity primero y vuelve a sincronizar.", "aviso");
+        window.mostrarAviso?.("Abre la aplicación de Antigravity primero (Paso 1) y vuelve a sincronizar.", "aviso");
       } else {
-        window.mostrarAviso?.(data.message || "Puente aún no activo.", "aviso");
+        window.mostrarAviso?.("Antigravity ya está abierto: pega la orden del Paso 2 en su chat y vuelve a sincronizar.", "aviso");
       }
     } catch (err) {
       window.mostrarAviso?.("No se pudo comprobar el puente con Antigravity.", "error");
@@ -180,14 +216,14 @@
       btns.forEach((b) => {
         b.disabled = false;
         const lbl = b.querySelector(".sync-label");
-        if (lbl) lbl.textContent = "Sincronizar puente";
+        if (lbl) lbl.textContent = b.id === "corel-modal-sync" ? "Sincronizar puente ahora" : "Sincronizar puente";
       });
     }
   }
 
   async function handleOpenAntigravity() {
-    const btn = el("corel-btn-open-agy");
-    if (btn) btn.disabled = true;
+    const btns = [el("corel-btn-open-agy"), el("corel-modal-open-agy")].filter(Boolean);
+    btns.forEach((b) => (b.disabled = true));
     try {
       const resp = await fetch("/api/corel-studio/open-antigravity", { method: "POST" });
       const data = await resp.json();
@@ -196,16 +232,33 @@
     } catch (err) {
       window.mostrarAviso?.("No se pudo iniciar Antigravity.", "error");
     } finally {
-      if (btn) btn.disabled = false;
+      btns.forEach((b) => (b.disabled = false));
     }
   }
 
-  function handleCopyAntigravityCommand() {
+  function handleCopyAntigravityCommand(triggerBtn) {
     const cmdText = "Inicia el servidor de DEYsign pro con el puente activo";
-    navigator.clipboard?.writeText(cmdText).then(
-      () => window.mostrarAviso?.("Orden copiada. Pégala en Antigravity y luego pulsa «Sincronizar puente».", "ok"),
-      () => window.mostrarAviso?.(`Pide en Antigravity: "${cmdText}"`, "aviso")
-    );
+    const flashCopied = () => {
+      if (triggerBtn && triggerBtn.id === "corel-modal-copy-cmd") {
+        const orig = triggerBtn.textContent;
+        triggerBtn.textContent = "✓ ¡Copiado!";
+        triggerBtn.classList.remove("bg-slate-900", "hover:bg-slate-800");
+        triggerBtn.classList.add("bg-emerald-600", "hover:bg-emerald-700");
+        setTimeout(() => {
+          triggerBtn.textContent = orig;
+          triggerBtn.classList.remove("bg-emerald-600", "hover:bg-emerald-700");
+          triggerBtn.classList.add("bg-slate-900", "hover:bg-slate-800");
+        }, 2500);
+      }
+      window.mostrarAviso?.("✓ Mensaje copiado. Pégalo en el chat de Antigravity y presiona Enter.", "ok");
+    };
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(cmdText).then(flashCopied, () => {
+        window.mostrarAviso?.(`Pide en Antigravity: "${cmdText}"`, "aviso");
+      });
+    } else {
+      window.mostrarAviso?.(`Pide en Antigravity: "${cmdText}"`, "aviso");
+    }
   }
 
   function syncDestinationUI() {
@@ -365,6 +418,9 @@
 
     const nearBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 120;
     state.lastSig = sig;
+
+    const clearBtn = el("corel-btn-clear-chat");
+    if (clearBtn) clearBtn.disabled = !state.requests.length;
 
     if (!state.requests.length) {
       feed.innerHTML = `
@@ -662,6 +718,33 @@
     }
   }
 
+  async function handleClearChat() {
+    if (!state.requests.length) {
+      window.mostrarAviso?.("El chat ya está limpio.", "aviso");
+      return;
+    }
+    const ok = window.confirm(
+      "¿Limpiar todo el chat?\n\nSe borrará el historial de pedidos visibles en esta pantalla para empezar en limpio."
+    );
+    if (!ok) return;
+
+    const btn = el("corel-btn-clear-chat");
+    if (btn) btn.disabled = true;
+    try {
+      const resp = await fetch("/api/corel-studio/requests", { method: "DELETE" });
+      if (!resp.ok) throw new Error("No se pudo limpiar el chat.");
+      state.requests = [];
+      state.activeIdsSeenRunning.clear();
+      state.lastSig = "";
+      renderChat(true);
+      window.mostrarAviso?.("✓ Chat limpiado correctamente.", "ok");
+    } catch (err) {
+      window.mostrarAviso?.(err.message || "No se pudo limpiar el chat.", "error");
+    } finally {
+      if (btn) btn.disabled = !state.requests.length;
+    }
+  }
+
   // API pública para conectar con Pestaña 2 (Fotos) y Pestaña 4 (Estilos)
   window.adjuntarImagenEnCorelIA = async function (fuenteImg, nombreArchivo = "imagen_taller.png", notaPrompt = "") {
     try {
@@ -775,10 +858,32 @@
       fetchStatus();
       fetchRequests(false);
     });
+    el("corel-btn-clear-chat")?.addEventListener("click", handleClearChat);
     el("corel-btn-sync-bridge")?.addEventListener("click", handleSyncBridge);
     el("corel-btn-banner-sync")?.addEventListener("click", handleSyncBridge);
+    el("corel-modal-sync")?.addEventListener("click", handleSyncBridge);
     el("corel-btn-open-agy")?.addEventListener("click", handleOpenAntigravity);
-    el("corel-btn-copy-agy-cmd")?.addEventListener("click", handleCopyAntigravityCommand);
+    el("corel-modal-open-agy")?.addEventListener("click", handleOpenAntigravity);
+    el("corel-btn-copy-agy-cmd")?.addEventListener("click", (e) => handleCopyAntigravityCommand(e.currentTarget));
+    el("corel-modal-copy-cmd")?.addEventListener("click", (e) => handleCopyAntigravityCommand(e.currentTarget));
+    el("corel-modal-dismiss")?.addEventListener("click", () => {
+      state.modalDismissedManually = true;
+      el("corel-bridge-modal")?.classList.add("hidden");
+    });
+    el("corel-btn-show-guide")?.addEventListener("click", () => {
+      state.modalDismissedManually = false;
+      if (state.lastBridgeInfo) {
+        updateBridgeUI(state.lastBridgeInfo, true);
+      } else {
+        el("corel-bridge-modal")?.classList.remove("hidden");
+      }
+    });
+
+    // Al volver a entrar a Pestaña 1, comprobar estado de Antigravity y mostrar la ventana guía si sigue desconectado
+    document.querySelector('[data-tab-target="tab-corel-ia"]')?.addEventListener("click", () => {
+      state.modalDismissedManually = false;
+      fetchStatus();
+    });
 
     el("corel-chat-feed")?.addEventListener("click", (e) => {
       const del = e.target.closest("[data-delete-id]");
