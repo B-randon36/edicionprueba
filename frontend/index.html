@@ -48,7 +48,7 @@
         </button>
         <button type="button" data-tab-target="tab-fotos" class="py-3 px-4 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-100 font-extrabold text-sm border border-slate-600 text-left flex items-center gap-3 transition">
           <span class="w-8 h-8 rounded-lg bg-amber-500/25 text-amber-300 flex items-center justify-center shrink-0" data-ui-icon="scissors" data-ui-cls="w-5 h-5"></span>
-          <span>2. Preparador de Fotos (Imprenta)</span>
+          <span>2. Preparador de Fotos</span>
         </button>
         <button type="button" data-tab-target="tab-cotizador" class="py-3 px-4 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-100 font-extrabold text-sm border border-slate-600 text-left flex items-center gap-3 transition">
           <span class="w-8 h-8 rounded-lg bg-emerald-500/25 text-emerald-300 flex items-center justify-center shrink-0" data-ui-icon="calculator" data-ui-cls="w-5 h-5"></span>
@@ -595,9 +595,9 @@
 
         <button type="button" data-accion-taller="solo_canva" class="btn-accion-taller p-4 rounded-2xl border-2 border-slate-200 bg-white hover:border-teal-400 text-left transition">
           <div class="w-11 h-11 rounded-xl bg-teal-100 text-teal-700 flex items-center justify-center mb-2.5" data-ui-icon="layers" data-ui-cls="w-6 h-6"></div>
-          <div class="font-black text-slate-900 text-base leading-tight">4. Desglosar Imagen en Canva</div>
-          <div class="text-xs text-slate-600 mt-1">Separa letras, objetos y fondo con todos sus colores listos para editar en Canva.</div>
-          <span class="inline-block mt-2 text-[11px] font-extrabold px-2 py-0.5 rounded bg-teal-100 text-teal-800">Directo a Canva</span>
+          <div class="font-black text-slate-900 text-base leading-tight">4. Desglosar Imagen en CorelDRAW</div>
+          <div class="text-xs text-slate-600 mt-1">Separa letras, objetos y fondo limpio con transparencia listos para editar en CorelDRAW.</div>
+          <span class="inline-block mt-2 text-[11px] font-extrabold px-2 py-0.5 rounded bg-teal-100 text-teal-800">Directo a CorelDRAW</span>
         </button>
 
         <button type="button" data-accion-taller="crear_texto_ia" class="btn-accion-taller p-4 rounded-2xl border-2 border-slate-200 bg-white hover:border-purple-400 text-left transition sm:col-span-2 lg:col-span-1">
@@ -772,19 +772,19 @@
         </button>
       </div>
 
-      <!-- SUB-OPCIONES C: DESGLOSE DIRECTO Y RÁPIDO EN CANVA -->
+      <!-- SUB-OPCIONES C: DESGLOSE DIRECTO EN CORELDRAW -->
       <div id="subpanel-canva-proceso" class="hidden p-5 rounded-2xl bg-teal-50/80 border-2 border-teal-300 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2.5">
             <span class="w-9 h-9 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0" data-ui-icon="layers" data-ui-cls="w-5 h-5"></span>
             <div>
-              <div class="font-black text-slate-900 text-sm sm:text-base">Desglosar Imagen Directo en Canva (Fondo, Objetos y Letras)</div>
-              <div class="text-xs text-slate-600">Envía tu imagen en modo rápido conservando todos sus colores para editarla al gusto en Canva.</div>
+              <div class="font-black text-slate-900 text-sm sm:text-base">Desglosar Imagen Directo en CorelDRAW (Fondo, Objetos y Letras)</div>
+              <div class="text-xs text-slate-600">Envía tu imagen directo a Estudio IA + CorelDRAW para separar fondo limpio, recortes transparentes y textos editables.</div>
             </div>
           </div>
           <span id="canva-badge-puente-sub" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-900 border border-emerald-300">
             <span class="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block"></span>
-            <span>Canva conectado</span>
+            <span>CorelDRAW IA listo</span>
           </span>
         </div>
 
@@ -798,14 +798,14 @@
             <button id="btn-desglosar-canva" type="button"
               class="w-full py-4 px-6 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-black text-base sm:text-lg shadow-lg transition flex items-center justify-center gap-2.5">
               <span data-ui-icon="layers" data-ui-cls="w-6 h-6"></span>
-              <span>Desglosar en Canva (Separar Capas Editables)</span>
+              <span>Desglosar en CorelDRAW (Separar Capas Editables)</span>
             </button>
           </div>
         </div>
 
         <div id="canva-dropzone" class="border-2 border-dashed border-teal-400 hover:border-teal-600 rounded-2xl p-4 bg-white/85 hover:bg-white text-center cursor-pointer transition flex items-center justify-center gap-2.5">
           <span class="text-teal-700" data-ui-icon="folder" data-ui-cls="w-5 h-5"></span>
-          <span class="text-xs sm:text-sm font-extrabold text-teal-950">O haz clic / arrastra aquí otra imagen directo para desglosarla al instante</span>
+          <span class="text-xs sm:text-sm font-extrabold text-teal-950">O haz clic / arrastra aquí otra imagen directo para desglosarla en CorelDRAW</span>
           <input id="inp-canva-archivo-directo" type="file" accept="image/*,.tif,.tiff" class="hidden" />
         </div>
       </div>
@@ -1183,7 +1183,7 @@
   <script src="/static/js/ui_icons.js?v=2"></script>
   <script src="/static/js/tab_corel_ia.js?v=9"></script>
   <script src="/static/js/tab_fotos.js"></script>
-  <script src="/static/js/tab_canva.js"></script>
+  <script src="/static/js/tab_canva.js?v=2"></script>
   <script src="/static/js/tab_cotizador.js"></script>
   <script src="/static/js/tab_memoria.js"></script>
   <script src="/static/js/app.js?v=2"></script>

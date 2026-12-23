@@ -481,8 +481,24 @@
       });
     });
 
+    function enviarImagenADesgloseCorel(archivoDirecto) {
+      const titulo = (document.getElementById("inp-titulo-canva")?.value || "").trim();
+      const fotoActual = window.obtenerFotoActualParaCanva ? window.obtenerFotoActualParaCanva() : null;
+      const fuente = archivoDirecto || fotoActual?.archivo || fotoActual?.base64;
+      const nombre = archivoDirecto?.name || fotoActual?.nombre || "imagen_desglose.png";
+      if (!fuente) {
+        window.mostrarAviso("Primero sube una imagen en el Paso 1 o arrástrala en el cuadro inferior.", "aviso");
+        return;
+      }
+      const notaTitulo = titulo ? ` (Trabajo: ${titulo})` : "";
+      const promptCorel =
+        `Desglosa esta imagen por completo en capas editables dentro de CorelDRAW${notaTitulo}: ` +
+        "separa el fondo limpio, recorta cada gráfico/objeto con transparencia y convierte todos los textos a texto artístico editable.";
+      window.adjuntarImagenEnCorelIA?.(fuente, nombre, promptCorel);
+    }
+
     document.getElementById("btn-ejecutar-ia-estudio")?.addEventListener("click", ejecutarEstudioIA);
-    document.getElementById("btn-desglosar-canva")?.addEventListener("click", () => enviarImagenSoloCanva(null));
+    document.getElementById("btn-desglosar-canva")?.addEventListener("click", () => enviarImagenADesgloseCorel(null));
 
     const canvaDrop = document.getElementById("canva-dropzone");
     const inpDirecto = document.getElementById("inp-canva-archivo-directo");
@@ -499,14 +515,14 @@
         e.preventDefault();
         canvaDrop.classList.remove("border-teal-600", "bg-teal-100/60");
         if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-          enviarImagenSoloCanva(e.dataTransfer.files[0]);
+          enviarImagenADesgloseCorel(e.dataTransfer.files[0]);
         }
       });
     }
     if (inpDirecto) {
       inpDirecto.addEventListener("change", (e) => {
         if (e.target.files && e.target.files[0]) {
-          enviarImagenSoloCanva(e.target.files[0]);
+          enviarImagenADesgloseCorel(e.target.files[0]);
           inpDirecto.value = "";
         }
       });
